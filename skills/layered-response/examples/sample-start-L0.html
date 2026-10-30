@@ -1,0 +1,111 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  :root{--pad:12px;--background:#0f1115;--foreground:#e6e8eb;--muted-foreground:#9aa1ab;--border:#2a2f37;
+--primary:#6ea8fe;--secondary:#1b1f26;--secondary-foreground:#c9ced6;--code-background:#161a20;--ring:#6ea8fe;
+--radius:6px;--font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme: light){:root{--background:#fff;--foreground:#1d2127;--muted-foreground:#5b636e;--border:#d9dde3;
+--primary:#2563eb;--secondary:#f2f4f7;--secondary-foreground:#333a44;--code-background:#f6f8fa}}
+body{background:var(--background);color:var(--foreground);margin:0}
+  .lr{font-family:var(--font-sans);line-height:1.5;max-width:760px;margin:40px auto;padding:0 20px}
+  .lr h1{font-size:1.35rem;margin:0 0 8px;font-weight:650}
+  .lr .abstract{margin:0 0 12px;color:var(--muted-foreground);font-size:1rem}
+  .lr h2{font-size:1.05rem;margin:18px 0 6px;font-weight:600}
+  .lr p{margin:0 0 10px}
+  .lr details{margin:8px 0 0 0;border-left:2px solid var(--border);padding-left:var(--pad)}
+  .lr details[open]{border-left-color:var(--primary)}
+  .lr summary{cursor:pointer;list-style:none;display:flex;gap:8px;align-items:center;padding:4px 0;color:var(--foreground);font-weight:500;user-select:none}
+  .lr summary::-webkit-details-marker{display:none}
+  .lr summary::before{content:"";width:0;height:0;border-left:6px solid var(--muted-foreground);border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform .15s}
+  .lr details[open]>summary::before{transform:rotate(90deg)}
+  .lr summary .tag{font-size:.7rem;font-weight:600;padding:1px 6px;border-radius:999px;background:var(--secondary);color:var(--secondary-foreground);font-family:var(--font-mono)}
+  .lr details>*:not(summary){margin-top:8px}
+  .lr pre{background:var(--code-background);padding:10px 12px;border-radius:var(--radius);overflow-x:auto;font-family:var(--font-mono);font-size:.82rem;line-height:1.45;margin:8px 0}
+  .lr code{font-family:var(--font-mono);font-size:.88em}
+  .lr table{border-collapse:collapse;font-size:.9rem;margin:8px 0;width:100%}
+  .lr th,.lr td{border:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+  .lr th{background:var(--secondary)}
+  .lr ol,.lr ul{margin:4px 0 10px;padding-left:22px}
+  .lr .toolbar{display:flex;gap:8px;margin:0 0 14px}
+  .lr .toolbar button{font:inherit;font-size:.8rem;padding:3px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--secondary);color:var(--secondary-foreground);cursor:pointer}
+  .lr .toolbar button:hover{border-color:var(--ring)}
+</style></head>
+<body><div class="lr">
+<div class="toolbar"><button onclick="setDepth(0)">L0</button><button onclick="setDepth(1)">L1</button><button onclick="setDepth(2)">L2</button><button onclick="setDepth(3)">L3</button><button onclick="setDepth(4)">L4</button></div>
+<h1>Two skills: a layer model and a chat renderer that uses it</h1>
+<details data-layer="1" ><summary><span class="tag">L1</span>Abstract</summary>
+<p class="abstract">The repo now holds <code>info-layers</code>, which defines five zoom levels from title to raw logs and the rules that keep them consistent, and <code>layered-response</code>, which renders an answer with the brief visible and deeper layers folded. Both are symlinked into your global skills, so they work in any project. The obvious next consumer is a PR-description skill, which only needs to slice the same tree differently.</p>
+<details data-layer="2" ><summary><span class="tag">L2</span>Brief: what was built, where it lives, caveats, next step</summary>
+<h2>What each skill does</h2>
+<p><code>info-layers</code> is the model. It fixes what belongs on L0 through L4, states that the content is a tree rather than a list, and gives a canonical Markdown form. It ends with a table mapping layers onto chat, pull requests, commits, Slack, reports and agent handoffs. It renders nothing itself.</p>
+<p><code>layered-response</code> is the first consumer. It reads <code>info-layers</code>, takes <code>--start</code>, <code>--max</code> and <code>--flat</code> flags, and lays the tree out as an interactive page: L0 as a heading, L1 as a lead paragraph, L2 as sections, with each section's L3 and L4 folded underneath it.</p>
+<details data-layer="3" ><summary><span class="tag">L3</span>Layer definitions and the six structure rules</summary>
+<table><tr><th>Layer</th><th>Shape</th><th>Answers</th></tr>
+<tr><td>L0</td><td>≤ 10 words</td><td>Subject and verdict</td></tr>
+<tr><td>L1</td><td>One paragraph</td><td>Answer, reason, caveat</td></tr>
+<tr><td>L2</td><td>3–6 sections</td><td>Enough to act on</td></tr>
+<tr><td>L3</td><td>Steps, options, owners, succession plan</td><td>How, in what order, by whom</td></tr>
+<tr><td>L4</td><td>Logs, diffs, path:line, measurements</td><td>Raw evidence, verbatim</td></tr></table>
+<ol>
+<li>Tree, not list. Each L2 section owns its L3; each L3 item owns its L4.</li>
+<li>Shallower layers are complete. Deeper layers add resolution, never new conclusions.</li>
+<li>Deeper layers support. Every claim above is backed below, or flagged where it is made.</li>
+<li>No padding. Omit a layer rather than repeat the one above.</li>
+<li>Expansion handles say what is inside, not "More".</li>
+<li>Same voice at every depth.</li>
+</ol>
+<details data-layer="4" ><summary><span class="tag">L4</span>Source: the rules section as written</summary>
+<pre>$ sed -n '/^## Structure rules/,/^## Canonical/p' .claude/skills/info-layers/SKILL.md | head -6
+## Structure rules
+
+1. **Tree, not list.** L0 has one L1. L1 has one L2. Each L2 *section* may have its own L3.
+   Each L3 *item* may have its own L4. Expansions are local: opening one section's L3 must
+   not be required to understand another section.
+2. **Shallower is always complete.** ...</pre>
+</details>
+</details>
+<h2>Where the files are and how they are wired</h2>
+<p>The skill sources live inside this repo under <code>.claude/skills/</code>, so they are version-controlled here. Two symlinks in <code>~/.claude/skills/</code> point back at them, which makes them available in every Claude Code session without copying. The README lists both skills.</p>
+<details data-layer="3" ><summary><span class="tag">L3</span>File list, symlinks, and git state</summary>
+<ul>
+<li><code>.claude/skills/info-layers/SKILL.md</code>, 108 lines</li>
+<li><code>.claude/skills/layered-response/SKILL.md</code>, plus <code>template.html</code></li>
+<li><code>README.md</code>, rewritten with a skill table</li>
+</ul>
+<p>Nothing is committed yet. The working tree has one modified file and one untracked directory.</p>
+<details data-layer="4" ><summary><span class="tag">L4</span>Shell transcript</summary>
+<pre>$ ln -sfn "$PWD/.claude/skills/info-layers" ~/.claude/skills/info-layers
+$ ln -sfn "$PWD/.claude/skills/layered-response" ~/.claude/skills/layered-response
+$ ls -la ~/.claude/skills | grep -E 'info-layers|layered-response'
+lrwxr-xr-x@  1 simontzky  staff    63 Oct 30 19:20 info-layers -> /Users/simontzky/.t3/projects/skills/.claude/skills/info-layers
+lrwxr-xr-x@  1 simontzky  staff    68 Oct 30 19:20 layered-response -> /Users/simontzky/.t3/projects/skills/.claude/skills/layered-response
+
+$ git status --short
+ M README.md
+?? .claude/</pre>
+</details>
+</details>
+<h2>Caveats from this run</h2>
+<p>The first attempt used Markdown <code>&lt;details&gt;</code> tags, which this chat view does not render. The skill now renders an HTML page through T3 Code's render tool and keeps the Markdown form only for GitHub and similar destinations.</p>
+<details data-layer="3" ><summary><span class="tag">L3</span>What was and was not verified</summary>
+<ul>
+<li>Verified: both skill files exist, symlinks resolve, the HTML template previews with working collapsibles at start L2 and start L0.</li>
+<li>Not verified: that Claude Code picks up the symlinked skills on next launch.</li>
+</ul>
+</details>
+<h2>How the next agent adds a PR-writing consumer</h2>
+<p>Create a third skill, <code>layered-pr</code>, that produces the full tree via <code>info-layers</code> and then slices it per the pull-request row of the mapping table: L0 becomes the PR title, L1 the opening paragraph, L2 the body, L3 collapsed sections, L4 links to CI runs or collapsed log blocks. It writes the tree first and then slices, so the layers cannot drift.</p>
+<details data-layer="3" ><summary><span class="tag">L3</span>Succession plan: three hops with handoff criteria</summary>
+<table><tr><th>Hop</th><th>Agent</th><th>Input</th><th>Must produce</th><th>Done when</th></tr>
+<tr><td>1</td><td>Author</td><td>the diff, <code>info-layers</code></td><td>the full L0–L4 tree for the change</td><td>every L2 claim has an L3 and every L3 step has L4 evidence or an explicit "not run"</td></tr>
+<tr><td>2</td><td>Slicer</td><td>the tree</td><td>PR title, body with <code>&lt;details&gt;</code>, L4 as links or fenced logs</td><td>body renders on GitHub, under 400 visible words before the first fold</td></tr>
+<tr><td>3</td><td>Reviewer</td><td>the PR</td><td>one pass checking rules 2 and 3 of <code>info-layers</code></td><td>no conclusion below L2 missing above it</td></tr></table>
+<details data-layer="4" ><summary><span class="tag">L4</span>The mapping row it implements</summary>
+<pre>| Pull request | L0 = title, L1 = first paragraph, L2 = body | L3 = `&lt;details&gt;` sections, L4 = CI links / collapsed logs | — |</pre>
+</details>
+</details>
+</details>
+</details>
+</div>
+<script>function setDepth(n){document.querySelectorAll('details[data-layer]').forEach(d=>{d.open=+d.dataset.layer<=n;});}</script>
+</body></html>
