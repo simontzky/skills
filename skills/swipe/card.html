@@ -217,6 +217,7 @@ function undo(){ if(ui.sent)return; if(ui.view==="summary"&&ui.early){ui.early=f
 
 function render(){
   var st=compute();
+  if(ui.discarded){renderDiscarded(st);return}
   if(ui.sent){renderSent(st);return}
   if(!st.current||ui.early){ui.view="summary";renderSummary(st);return}
   ui.view="cards"; renderCard(st);
@@ -228,9 +229,18 @@ function head(st){
   return '<div class="head"><div class="title">'+esc(DECK.title)+'</div><div class="trail">'+dots+more+'</div></div>';
 }
 function hasBranches(st){var c=[st.current].concat(st.ahead);return c.some(function(x){return x&&((x.card.ifYes||[]).length||(x.card.ifNo||[]).length)})}
-function foot(extra){
+function foot(extra,nodiscard){
   return '<div class="foot"><span class="conn '+(ui.conn?"on":ui.conn===false?"off":"")+'" title="'+esc(connText())+'"></span>'+
-    '<span class="connlabel">'+(ui.conn===false?"offline: you'll copy the result":"")+'</span><span class="keys">'+(extra||"")+'</span></div>';
+    '<span class="connlabel">'+(ui.conn===false?"offline: you'll copy the result":"")+'</span>'+
+    (nodiscard?"":'<button class="link" data-act="discard" title="Reject this deck without answering">discard deck</button> ')+
+    '<span class="keys">'+(extra||"")+'</span></div>';
+}
+function renderDiscarded(st){
+  root.innerHTML=head(st)+'<div class="stage"><div class="panel"><div class="done"><div class="big">\u2715</div><h2 style="margin:0;padding:0">Deck discarded</h2><p>No answers were sent from this deck. It is closed.</p></div></div></div>'+
+    '<div class="foot"><span class="keys">discarded</span></div>';
+}
+function discard(){
+  send("/discard",{}).then(function(){ui.discarded=true;render()},function(){ui.discarded=true;render()});
 }
 function cardHtml(x,peek,n){
   var c=x.card, p=x.trail[x.trail.length-1], crumb='<span>Decision '+n+'</span>';
@@ -331,7 +341,7 @@ function renderSent(st){
   else inner='<div class="done"><h2 style="margin:0;padding:0">Copy this into the chat</h2><p>The session could not be reached from here, so paste the result as your next message.</p>'+
     '<textarea class="copybox" readonly>'+esc(s.res.summary)+'</textarea>'+
     '<div class="row" style="width:100%"><button class="btn" data-act="retry">Retry sending</button><button class="btn primary" data-act="copy">Copy result</button></div></div>';
-  root.innerHTML=head(st)+'<div class="stage"><div class="panel">'+inner+'</div></div>'+foot("");
+  root.innerHTML=head(st)+'<div class="stage"><div class="panel">'+inner+'</div></div>'+foot("",true);
 }
 
 root.addEventListener("click",function(e){
@@ -341,12 +351,12 @@ root.addEventListener("click",function(e){
   var a=t.dataset.act;
   if(a==="yes"||a==="no")fly(a); else if(a==="note")openSheet("composer"); else if(a==="details")openSheet("details");
   else if(a==="close")closeSheet(); else if(a==="undo")undo(); else if(a==="early"){ui.early=true;render()}
-  else if(a==="send")submit(); else if(a==="retry"){ui.sent=null;render();submit()}
+  else if(a==="discard")discard(); else if(a==="send")submit(); else if(a==="retry"){ui.sent=null;render();submit()}
   else if(a==="copy"){var box=root.querySelector(".copybox");box.select();
     (navigator.clipboard?navigator.clipboard.writeText(box.value):Promise.reject()).catch(function(){try{document.execCommand("copy")}catch(_){ }});t.textContent="Copied"}
 });
 document.addEventListener("keydown",function(e){
-  if(ui.sent||e.metaKey||e.ctrlKey&&e.key!=="Enter"||e.altKey)return;
+  if(ui.sent||ui.discarded||e.metaKey||e.ctrlKey&&e.key!=="Enter"||e.altKey)return;
   if(ui.sheet==="composer"){ if(e.key==="Escape"){e.preventDefault();closeSheet()} return }
   if(ui.sheet==="details"){ if(e.key==="Escape"||e.key==="ArrowUp"||e.key==="ArrowDown"||e.key==="i"){e.preventDefault();closeSheet()} return }
   var k=e.key, hit=true;
@@ -360,7 +370,12 @@ render();
 var mode="inline"; try{ if(new URL(ENDPOINT).origin===location.origin)mode="browser" }catch(_){ }
 send("/state?mode="+mode).then(function(s){ setConn(true);
   if(s&&s.history&&s.history.length&&!history.length){history=s.history;render()}
-  if(s&&s.done){ui.sent={ok:true,res:buildResult(compute())};render()} },function(){setConn(false)});
+  if(s&&s.discarded){ui.discarded=true;render()}
+  else if(s&&s.done){ui.sent={ok:true,res:buildResult(compute())};render()} },function(){setConn(false)});
+var poll=setInterval(function(){
+  if(ui.discarded||ui.sent){clearInterval(poll);return}
+  send("/state").then(function(s){ setConn(true); if(s&&s.discarded){ui.discarded=true;clearInterval(poll);render()} },function(){setConn(false)});
+},3000);
 try{root.focus({preventScroll:true})}catch(_){ }
 })();
 </script>

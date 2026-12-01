@@ -59,7 +59,14 @@ Rules for a deck that reads well:
   the trade-off, the evidence (file paths, numbers, error text), and what stays reversible.
   Write it for someone who did not follow your work.
 - **Recommend when you have a view**, and leave `recommend` out when you do not.
-- Keep any single path under about ten cards. Split a larger set into decks by topic.
+- **One deck per turn.** Collect every pending decision, whatever topic or source, into a
+  single deck and a single `start`. Never run `start` more than once in a turn, and never
+  render several decks side by side. Different topics are just more top-level cards; put the
+  topic in a short `question` prefix or in `details` ("Release: ..."). If a deck from earlier
+  in this conversation is still unanswered, run `swipe.py discard <session>` on it and fold its
+  cards into the new deck rather than opening a second one.
+- Keep any single path under about ten cards. Only if one deck would exceed about fifteen
+  top-level cards, split by topic and ask the user which deck to do first, one at a time.
 
 Check it with `python3 <skill-dir>/swipe.py validate deck.json`.
 
@@ -79,7 +86,7 @@ This prints JSON with `session`, `url`, `inline_html`, `height` and the `wait` c
    `wait` shows it as working. Name the deck in the question and say it sits above it.
    Options: **Deck sent** and **Answer in chat instead**. Do not restate the cards.
 3. On **Deck sent**, run `swipe.py wait <session> --timeout 5` to read the answers. On
-   any other answer, run `swipe.py stop <session>` and follow what the user wrote.
+   any other answer, run `swipe.py discard <session>` and follow what the user wrote.
 
 Only without a question tool: run the `wait` command in the background (25 minutes by
 default, `--timeout <seconds>` changes that), end the turn with the `url`, and let its
@@ -110,6 +117,20 @@ Unanswered:
 
 Start by telling the user in a few lines what you understood and what you are doing about it.
 
+## Discarding a deck
+
+A rendered deck stays in the thread forever, so mark it dead explicitly. A deck is
+`open`, `answered` or `discarded`; `swipe.py status <session>` prints which.
+
+- **Discard every deck you stop using**: superseded by a merged deck, the user chose
+  **Answer in chat instead**, or the question went stale. `swipe.py discard <session>`
+  closes the server and marks it. An already answered deck keeps its answers.
+- **The user can discard from the deck itself** with the "discard deck" link under the
+  cards. Open frames flip to a "Deck discarded" panel within a few seconds.
+- **`wait` exits 4** when the deck was discarded: no answers exist, so do not act on it and
+  do not assume a default. Ask again in chat or in a new deck if the decision still matters.
+- Before reusing an older deck's answers later in the conversation, run `status` on it.
+
 ## When it does not come back
 
 - **`wait` exits 3** (nothing submitted): it prints any partial progress, which is not a
@@ -117,6 +138,6 @@ Start by telling the user in a few lines what you understood and what you are do
   the review screen: say so and ask the question again. Do not act on partial progress.
 - **The page says "Copy this into the chat"**: the frame could not reach `127.0.0.1` (a
   phone, a remote environment). The user pastes the same text as a message; treat it
-  exactly like `wait` output and run `swipe.py stop <session>`.
+  exactly like `wait` output and run `swipe.py discard <session>`.
 - **No Python or no way to show a page**: ask the same questions with the host's question
   tool, parents before their follow-ups.

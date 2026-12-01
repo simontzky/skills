@@ -166,7 +166,8 @@ def serve(sdir, ttl):
                 origin = f"http://{self.headers.get('Host')}"
                 self.reply(200, build_html(deck, origin + base, True), "text/html")
             elif route == "/state":
-                state = {"history": [], "done": (sdir / "result.json").exists()}
+                state = {"history": [], "done": (sdir / "result.json").exists(),
+                         "discarded": (sdir / "discarded").exists()}
                 progress = sdir / "progress.json"
                 if progress.exists():
                     state["history"] = json.loads(progress.read_text(encoding="utf-8")).get("history", [])
@@ -176,6 +177,11 @@ def serve(sdir, ttl):
 
         def do_POST(self):
             route = self.route()
+            if route == "/discard":
+                if not (sdir / "result.json").exists():
+                    write_atomic(sdir / "discarded", time.strftime("%H:%M:%S"))
+                self.reply(200, '{"ok":true}')
+                return
             if route not in ("/progress", "/result"):
                 self.reply(404, '{"error":"not found"}')
                 return
@@ -197,8 +203,13 @@ def serve(sdir, ttl):
     write_atomic(sdir / "port", str(httpd.server_address[1]))
     (sdir / "pid").write_text(str(os.getpid()))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    done.wait(ttl)
-    time.sleep(1.5)  # let the page's last response flush
+    end, grace = time.time() + ttl, 1.5
+    while not done.is_set() and time.time() < end:
+        if (sdir / "discarded").exists():
+            grace = 6  # stay up so open pages poll /state and show "discarded"
+            break
+        done.wait(0.5)
+    time.sleep(grace)  # let the page's last response flush
     httpd.shutdown()
 
 
@@ -241,12 +252,23 @@ def cmd_start(args):
     }, indent=2))
 
 
+def session_status(sdir):
+    if (sdir / "result.json").exists():
+        return "answered"
+    if (sdir / "discarded").exists():
+        return "discarded"
+    return "open"
+
+
 def cmd_wait(args):
     sdir = session_dir(args.session)
     deadline = time.time() + args.timeout
     result = sdir / "result.json"
-    while not result.exists() and time.time() < deadline:
+    while session_status(sdir) == "open" and time.time() < deadline:
         time.sleep(0.4)
+    if session_status(sdir) == "discarded":
+        print("Deck was DISCARDED: no answers were given. Do not act on it.")
+        sys.exit(4)
     if result.exists():
         payload = json.loads(result.read_text(encoding="utf-8"))
         print(payload["result"]["summary"])
@@ -264,13 +286,20 @@ def cmd_wait(args):
     sys.exit(3)
 
 
-def cmd_stop(args):
+def cmd_discard(args):
+    """Reject a deck: mark it discarded (unless already answered) and shut its server down."""
     sdir = session_dir(args.session)
-    try:
-        os.kill(int((sdir / "pid").read_text()), signal.SIGTERM)
-        print("stopped")
-    except (OSError, ValueError):
-        print("not running")
+    status = session_status(sdir)
+    if status == "answered":
+        print("answered (nothing to discard; answers kept)")
+    else:
+        write_atomic(sdir / "discarded", time.strftime("%H:%M:%S"))
+        print("discarded")  # the server sees the marker and exits after a short grace period
+
+
+def cmd_status(args):
+    sdir = session_dir(args.session)
+    print(session_status(sdir))
 
 
 def main():
@@ -281,7 +310,8 @@ def main():
     p.add_argument("--ttl", type=int, default=4 * 3600); p.set_defaults(fn=cmd_start)
     p = sub.add_parser("wait"); p.add_argument("session"); p.add_argument("--timeout", type=int, default=1500)
     p.set_defaults(fn=cmd_wait)
-    p = sub.add_parser("stop"); p.add_argument("session"); p.set_defaults(fn=cmd_stop)
+    p = sub.add_parser("discard", aliases=["stop"]); p.add_argument("session"); p.set_defaults(fn=cmd_discard)
+    p = sub.add_parser("status"); p.add_argument("session"); p.set_defaults(fn=cmd_status)
     p = sub.add_parser("_serve"); p.add_argument("session"); p.add_argument("--ttl", type=int, default=4 * 3600)
     p.set_defaults(fn=lambda a: serve(Path(a.session), a.ttl))
     args = parser.parse_args()
