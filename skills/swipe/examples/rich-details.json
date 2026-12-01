@@ -1,0 +1,57 @@
+{
+  "title": "Checkout hardening (example with rich details)",
+  "cards": [
+    {
+      "id": "psp-retry",
+      "question": "Retry timed-out payment calls?",
+      "context": "3.4% of checkouts failed yesterday on a payment-provider timeout. A retry with an idempotency key would recover most of them.",
+      "details": "#### Why now\nCheckout times out under load. Yesterday 41 of 1,203 orders (3.4%) failed at the payment step, all with the same timeout.\n\n#### What each answer does\n- **Retry (yes)**: wrap the charge call in up to 3 attempts with exponential backoff (200 ms, 400 ms, 800 ms) and pass the order id as the idempotency key.\n- **Fail fast (no)**: keep the single attempt and replace the generic error with a \"Payment didn't go through, try again\" banner.\n\n```diff\n--- a/src/checkout/pay.ts\n+++ b/src/checkout/pay.ts\n@@ -85,7 +85,11 @@ export async function pay(order: Order) {\n   const amount = toMinorUnits(order.total, order.currency)\n-  const res = await psp.charge({ amount, source: order.paymentToken })\n+  const res = await retry(\n+    () => psp.charge({ amount, source: order.paymentToken }, { idempotencyKey: order.id }),\n+    { tries: 3, backoffMs: 200, retryOn: isTransientPspError },\n+  )\n   return recordCharge(order, res)\n }\n```\n\n#### Trade-offs\n- **Effort**: about 40 lines plus one integration test; no schema change.\n- **Risk**: a double charge if the idempotency key is ever dropped. The PSP dedupes keys for 24 h, so the window is a retry more than a day later, which this code never does.\n- **Latency**: worst case adds 1.4 s before the user sees an error.\n- **Reversible**: yes, revert one commit. No data migration either way.\n\n#### Evidence\n- `src/checkout/pay.ts:88`: a single `await psp.charge(...)` with no catch or retry.\n- `src/lib/retry.ts:12`: an existing `retry()` helper, already used by the email sender.\n- Error from the logs, 2026-11-30 (41 occurrences, all between 18:00 and 19:30):\n\n> PSPTimeoutError: request to /v1/charges exceeded 10000ms\n>   at PspClient.charge (src/lib/psp.ts:54)\n\n- PSP docs on idempotency (plain text, not fetched in this session): https://docs.example-psp.com/idempotency\n\n#### Recommendation\nRetry. Fail fast instead if the PSP confirms that `/v1/charges` ignores idempotency keys for card-on-file payments; I could not verify that from the docs.",
+      "tradeoffs": {
+        "yes": [
+          "Recovers transient timeouts (most of yesterday's 41)",
+          "Reuses the existing `retry()` helper",
+          "Up to 1.4 s extra before an error shows"
+        ],
+        "no": [
+          "No double-charge risk at all",
+          "Users keep seeing ~3% failures under load",
+          "Zero code beyond the error banner"
+        ]
+      },
+      "yes": "Retry",
+      "no": "Fail fast",
+      "recommend": "yes",
+      "why": "the PSP dedupes idempotency keys, so a retry cannot double-charge",
+      "ifYes": [
+        {
+          "id": "retry-flag",
+          "question": "Roll it out behind a feature flag?",
+          "context": "Start at 10% of traffic, go to 100% after a clean day.",
+          "details": "#### Why now\nThe retry change touches every order. A flag lets us turn it off without a deploy if double charges show up.\n\n#### What each answer does\n1. **Flag (yes)**: read `checkout.retry` from the existing flag service, default off, enable for 10% of traffic, then 100% after a day without incidents.\n2. **Ship directly (no)**: merge and deploy; rollback means a revert and a redeploy (about 12 minutes).\n\n```ts\nconst tries = flags.enabled(\"checkout.retry\", { userId: order.userId }) ? 3 : 1\n```\n\n#### Trade-offs\n- **Effort**: one flag definition and a cleanup ticket to remove it.\n- **Risk**: flag debt if nobody removes it; two code paths to test until then.\n\n#### Evidence\n- `src/lib/flags.ts:30`: percentage rollouts are supported (`rollout: 0.1`).\n- Last revert-and-redeploy took 12 min (deploy log, 2026-11-14).\n\n#### Recommendation\nFlag it. Skip the flag only if the retry ships behind the PSP's own sandbox test first.",
+          "tradeoffs": {
+            "yes": [
+              "Off switch without a deploy",
+              "Gradual exposure"
+            ],
+            "no": [
+              "One code path",
+              "Rollback is a 12 min redeploy"
+            ]
+          },
+          "yes": "Flag it",
+          "no": "Ship directly",
+          "recommend": "yes",
+          "why": "turning it off should not take a deploy"
+        }
+      ]
+    },
+    {
+      "id": "error-copy",
+      "question": "Rewrite the payment error message?",
+      "context": "The current banner says only \"Payment failed\".",
+      "details": "#### Why now\nSupport says users read \"Payment failed\" as \"your card was declined\" and stop trying.\n\n#### What each answer does\n- **New copy (yes)**: change the banner to \"We couldn't reach the payment provider. Your card was not charged. Try again.\"\n- **Keep (no)**: leave `strings/en.json:212` as it is.\n\n#### Trade-offs\n- **Effort**: one string, plus the 4 translated locales.\n- **Risk**: \"was not charged\" must stay true; with retries enabled it is only true after all attempts fail.\n\n#### Evidence\nNo direct evidence: I have no support-ticket counts or A/B data for this. This rests on the support team's report in the thread above, and on the assumption that clearer copy raises retry rates.",
+      "yes": "New copy",
+      "no": "Keep it"
+    }
+  ]
+}
