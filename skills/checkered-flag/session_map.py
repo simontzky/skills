@@ -674,8 +674,7 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;margin:32px 0 10px;color:var(
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:18px}
 .tile{background:var(--surface-2);border-radius:8px;padding:10px 12px}.tile .v{font-size:22px;font-weight:600}.tile .l{font-size:12px;color:var(--text-secondary)}
 .legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12px;color:var(--text-secondary);margin:6px 0 8px}.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--text-secondary)}.legend i.ring{background:none;border:2px solid var(--amber)}.legend i.err{background:var(--red);width:5px;height:5px;margin:0 2px}.legend .sep{width:1px;height:14px;background:var(--line)}
-.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px;outline:none}.scroll:focus-visible{border-color:var(--text-secondary)}
-#scrub{display:block;width:100%;height:30px;margin-bottom:6px;cursor:pointer}#scrub.hidden{display:none}
+.scroll{overflow:hidden;border:1px solid var(--line);border-radius:8px;outline:none}.scroll:focus-visible{border-color:var(--text-secondary)}
 svg text{fill:var(--text-secondary);font-size:10px}
 .dot{cursor:pointer}.dot .hl{opacity:0;transition:opacity .1s}.dot:hover .hl{opacity:.55}.dot.sel .hl{opacity:1}
 .tip{position:fixed;pointer-events:none;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;width:max-content;max-width:420px;box-shadow:0 6px 20px rgba(0,0,0,.18);display:none;z-index:9}
@@ -699,33 +698,50 @@ svg text{fill:var(--text-secondary);font-size:10px}
 .pr .ph{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 4px 10px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--text-secondary);font-weight:600}
 .pr pre{margin:0;padding:10px 12px;white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.5;color:var(--text-primary)}
 table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--grid);vertical-align:top}th{color:var(--text-secondary);font-weight:600}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
-#calls tr{cursor:pointer}#calls tr:hover td{background:var(--surface-2)}
 details summary{cursor:pointer;color:var(--text-secondary)}
 
 /* Graph-first engineering report. */
 body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.45}main{max-width:1440px;padding:18px 24px 32px}header{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:12px}.wordmark{font-size:14px;font-weight:650;letter-spacing:0}h1{font:600 16px/1.4 system-ui;margin:0}h2{font-size:12px;letter-spacing:0;text-transform:none;margin:16px 0 8px}h2 .sub{font-weight:400;margin-left:8px}h3{font-size:14px;margin:0}p{margin:6px 0}#verdict{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:6px}#status{display:none}#guidance{font-size:12px;color:var(--text-secondary);margin:0;flex:1;min-width:220px}.tiles{display:flex;flex-wrap:wrap;gap:18px;margin:0;width:100%;border-top:1px solid var(--line);padding-top:8px}.tile{padding:0;background:none;display:flex;align-items:baseline;gap:5px}.tile .v{font:600 13px ui-monospace,monospace}.tile .l{font-size:11px}.scope{font-size:11px;color:var(--text-secondary);margin:12px 0}.action{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:12px 0;border-top:1px solid var(--line)}.action-number{font:12px ui-monospace,monospace;color:var(--text-secondary)}.action p{color:var(--text-secondary);margin:4px 0 8px}.action details{margin-top:6px}.action summary{font-size:12px}.action-buttons{display:flex;gap:8px;align-items:center;margin:8px 0}.disclosure{border-top:1px solid var(--line);padding:10px 0}.disclosure>summary{font-size:12px}.observation{padding:10px 0}.evidence p{font-size:12px;overflow-wrap:anywhere}.pr pre{font-size:12px;overflow-wrap:anywhere}.btn{padding:5px 9px;min-height:28px}button:focus-visible,summary:focus-visible{outline:2px solid var(--amber);outline-offset:3px}footer{font-size:11px;color:var(--text-secondary);margin-top:14px}.table-scroll{overflow:auto}.tip{max-width:calc(100vw - 24px)}[hidden]{display:none!important}.panel.empty{display:none}.session-context p{overflow-wrap:anywhere}.last-update{border-left:2px solid var(--line);padding-left:10px;margin-top:12px}.eyebrow{font-size:11px;color:var(--text-secondary)}#diagnostics>p{font-size:11px}.legend{gap:5px 12px;font-size:11px}
+.explorer{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:10px;margin-top:10px}
+#steps,.explorer .panel{height:560px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;margin:0}
+#steps{position:relative;outline:none}#steps:focus-visible{border-color:var(--text-secondary)}
+.grp>summary{position:sticky;top:0;z-index:1;list-style:none;display:grid;grid-template-columns:22px minmax(0,1fr);gap:0 6px;padding:8px 10px;background:var(--surface-2);border-bottom:1px solid var(--line);color:var(--text-primary)}
+.grp>summary::-webkit-details-marker{display:none}
+.grp .pn{font:600 12px ui-monospace,monospace;color:var(--text-secondary)}
+.grp .pt{font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.grp.sys .pt{font-weight:400;color:var(--text-secondary)}
+.grp .pm{grid-column:2;font-size:11px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.step{display:grid;grid-template-columns:30px 10px minmax(0,1fr) auto;gap:0 6px;align-items:baseline;padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--grid);font-size:12.5px}
+.step:hover{background:var(--surface-2)}.step.sel{background:color-mix(in srgb,var(--text-primary) 10%,transparent);box-shadow:inset 3px 0 0 var(--text-primary)}
+.step .ix{font:11px ui-monospace,monospace;color:var(--text-secondary);text-align:right}.step.flag .ix{color:var(--amber);font-weight:700}
+.step .sw{width:8px;height:8px;border-radius:50%;align-self:center}
+.step .ds{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.step .ds b{font-weight:600}.step .ds span{color:var(--text-secondary)}.step.err .ds b{color:var(--red)}
+.step .st{font-size:11px;color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.explorer .panel .say{-webkit-line-clamp:8}.explorer .panel .ctx{overflow-wrap:anywhere}.band{cursor:pointer}
+html.embedded body{background:none}html.embedded main{padding:0}
+@media(max-width:640px){.explorer{grid-template-columns:1fr}#steps{height:300px}.explorer .panel{height:auto;max-height:420px}}
 @media(max-width:600px){main{padding:12px}#verdict{gap:6px}#guidance{min-width:0;flex-basis:100%}.tiles{gap:10px 16px}.panel .tool{grid-template-columns:10px minmax(0,1fr)}.panel .tool .lb,.panel .tool .st{grid-column:2}.panel .nav{margin-left:0}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style></head><body><main>
 <header><span class="wordmark">▧ CHECKERED FLAG</span><span id="subtitle" class="sub"></span></header>
 <section id="verdict" aria-labelledby="title"><div id="status" class="eyebrow"></div><h1 id="title"></h1><p id="guidance"></p><div id="tiles" class="tiles"></div></section>
-<section id="diagnostics"><h2>Call map</h2><div class="legend" id="legend"></div>
-<svg id="scrub"></svg><div class="scroll" id="strip" tabindex="0" aria-label="Call map. Select a call, then use left and right arrows to navigate."><svg id="orbit"></svg></div>
-<p class="sub">Height: context · size: estimated runtime · colour: activity. Click a call for details; use ← → to navigate.</p>
-<div class="panel empty" id="panel">Select a call to inspect it.</div>
-</section>
 <section id="followups"><h2>Suggested follow-ups <span class="sub">Review before applying</span></h2><div id="insights"></div></section>
+<section id="diagnostics"><h2>Session steps <span class="sub">Grouped by your requests · ↑ ↓ to move</span></h2>
+<div class="scroll" id="strip"><svg id="orbit"></svg></div>
+<div class="legend" id="legend"></div>
+<div class="explorer"><div id="steps" tabindex="0" aria-label="Session steps. Use up and down arrows to move."></div><div class="panel empty" id="panel"></div></div>
+</section>
 <p class="scope">This reviews workflow signals. It does not verify task completion or prove that an error is still unresolved.</p>
 <details id="observations" class="disclosure"><summary id="observation-title">Other observations</summary><p class="sub">These events can be normal. They do not, by themselves, call for a workflow change.</p><div id="observation-list"></div></details>
 <details class="session-context disclosure"><summary>Request &amp; last agent update</summary><p id="session-task"></p><p id="session-facts" class="sub"></p><div id="last-update" class="last-update"></div></details>
-<details class="disclosure"><summary>Cost breakdown &amp; raw calls</summary><div class="sub" id="costline" style="margin:12px 0"></div><div class="sub" id="mix" style="margin-top:22px"></div>
-<details style="margin-top:20px"><summary>Raw call index</summary><div class="table-scroll"><table id="calls"><thead><tr><th class="num">#</th><th>Time</th><th class="num">Ran</th><th class="num">Context</th><th class="num">Δ</th><th class="num">Output</th><th>Tools</th></tr></thead><tbody></tbody></table></div></details>
+<details class="disclosure"><summary>Cost breakdown</summary><div class="sub" id="costline" style="margin:12px 0"></div><div class="sub" id="mix" style="margin-top:22px"></div>
 </details>
 <footer>Local transcript review · <span id="session-id"></span></footer>
 </main>
 <div class="tip" id="tip"></div>
 <script>
 const D=__DATA__, S=D.summary, m=D.meta, rows=D.rows;
+if(self!==top)document.documentElement.classList.add('embedded');
 const dark=matchMedia('(prefers-color-scheme: dark)').matches;
 const col=Object.fromEntries(D.categories.map(c=>[c.key,dark?c.dark:c.light])); const RED=dark?D.red.dark:D.red.light;
 const catLabel=Object.fromEntries(D.categories.map(c=>[c.key,c.label]));
@@ -738,6 +754,11 @@ const mark=new Map(); D.brief.actions.forEach(i=>i.idxs.forEach(ix=>{ if(!mark.h
 const toolCat=n=>n.startsWith('mcp__')?'mcp':({Read:'read',Grep:'read',Glob:'read',LS:'read',ToolSearch:'read',Bash:'shell',BashOutput:'shell',KillShell:'shell',Monitor:'shell',Edit:'edit',Write:'edit',MultiEdit:'edit',NotebookEdit:'edit',Agent:'agent',Task:'agent',Skill:'agent',SendMessage:'agent',Workflow:'agent',WebFetch:'web',WebSearch:'web'})[n]||'other';
 const shortName=n=>n.startsWith('mcp__')?n.split('__').slice(1).join(' › '):n;
 
+// Harness events are recorded as prompts; label them so they do not read as user requests.
+const promptLabel=p=>{const s=p.text.trim();if(!s.startsWith('<'))return {text:s,sys:false};let mm;
+ if(s.startsWith('<task-notification')){mm=s.match(/<summary>([\s\S]*?)(<\/summary>|$)/);return {text:'Background task finished'+(mm?': '+mm[1].trim():''),sys:true};}
+ if(mm=s.match(/<command-name>\/?([^<]+)<\/command-name>/))return {text:'Command /'+mm[1].trim(),sys:true};
+ return {text:'System event',sys:true};};
 const B=D.brief;
 document.getElementById('title').textContent=B.title;
 document.getElementById('guidance').textContent=B.guidance;
@@ -778,67 +799,65 @@ function callTip(r){return `<div class="h">Call ${r.idx} · ${esc(catLabel[r.cat
 const NS='http://www.w3.org/2000/svg'; const el=(nm,a,p)=>{const e=document.createElementNS(NS,nm);for(const [x,v] of Object.entries(a))e.setAttribute(x,v);if(p)p.appendChild(e);return e;};
 
 // pinned details panel + keyboard navigation
-const panel=document.getElementById('panel'),strip=document.getElementById('strip');let sel=null;
-function select(ix,scroll=true){if(ix==null||!n){sel=null;panel.className='panel empty';panel.innerHTML='Click a dot to see everything that call did.';document.querySelectorAll('.dot.sel').forEach(d=>d.classList.remove('sel'));return;}
+
+const panel=document.getElementById('panel'),strip=document.getElementById('strip'),stepsEl=document.getElementById('steps');let sel=null;
+function select(ix,scroll=true){if(ix==null||!n)return;
  ix=Math.max(0,Math.min(n-1,ix));sel=ix;const r=rows[ix],i=mark.get(ix),p=D.prompts[r.prompt_idx];
- document.querySelectorAll('.dot.sel').forEach(d=>d.classList.remove('sel'));const g=document.getElementById('c'+ix);if(g){g.classList.add('sel');if(scroll)g.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});}
+ document.querySelectorAll('.dot.sel,.step.sel').forEach(d=>d.classList.remove('sel'));const g=document.getElementById('c'+ix);if(g)g.classList.add('sel');
+ const row=document.getElementById('s'+ix);if(row){row.parentElement.open=true;row.classList.add('sel');
+  if(scroll){const a=row.offsetTop,b=a+row.offsetHeight,head=row.parentElement.firstElementChild.offsetHeight;if(a<stepsEl.scrollTop+head)stepsEl.scrollTop=a-head;else if(b>stepsEl.scrollTop+stepsEl.clientHeight)stepsEl.scrollTop=b-stepsEl.clientHeight+8;}}
  panel.className='panel';
- panel.innerHTML=`<div class="top"><b>Call #${ix}</b><span class="m">${t(r.ts)} · ${esc(r.model||'')} · ${catLabel[r.cat]||''}</span><span class="nav"><button class="btn" data-go="-1">← prev</button><button class="btn" data-go="1">next →</button><button class="btn" data-go="x">close</button></span></div>`
+ panel.innerHTML=`<div class="top"><b>Step #${ix}</b><span class="m">${t(r.ts)} · ${esc(r.model||'')} · ${catLabel[r.cat]||''}</span><span class="nav"><button class="btn" data-go="-1">↑ prev</button><button class="btn" data-go="1">↓ next</button></span></div>`
   +`<div class="grid"><div>Ran<b>${dur(r.secs)}</b></div><div>Cost<b>${usd(r.cost)}</b></div><div>Context<b>${k(r.context)}</b></div><div>Change<b>${r.delta>=0?'+':''}${k(r.delta)}</b></div><div>Output<b>${k(r.output)}</b></div><div>Cache read / write<b>${k(r.cache_read)} / ${k(r.cache_create)}</b></div></div>`
   +(r.tools.length?`<div class="tools">${r.tools.map(tc=>toolRow(tc,true)).join('')}</div>`:'<div class="sub">Text only, no tools.</div>')
   +(r.text?`<div class="say">“${esc(r.text)}”</div>`:'')
-  +`<div class="ctx">${p?`Prompt ${r.prompt_idx+1}: ${esc(p.text.slice(0,180))}`:''}${i?`<br><a data-card="${i.n}">⚑ Part of prompt card ${i.n}: ${esc(i.title)}</a>`:''}</div>`;
- panel.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>b.dataset.go==='x'?select(null):select(sel+ +b.dataset.go));
+  +`<div class="ctx">${p?`Request ${r.prompt_idx+1}: ${esc(promptLabel(p).text.slice(0,180))}`:''}${i?`<br><a data-card="${i.n}">⚑ Part of follow-up ${i.n}: ${esc(i.title)}</a>`:''}</div>`;
+ panel.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>select(sel+ +b.dataset.go));
  panel.querySelectorAll('[data-card]').forEach(a=>a.onclick=()=>revealCard(a.dataset.card));}
-addEventListener('keydown',e=>{if(sel==null||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;if(e.key==='ArrowRight'){select(sel+1);e.preventDefault();}else if(e.key==='ArrowLeft'){select(sel-1);e.preventDefault();}else if(e.key==='Escape')select(null);});
+// Arrow keys only act inside the explorer, so the page still scrolls normally elsewhere.
+document.getElementById('diagnostics').addEventListener('keydown',e=>{if(sel==null)return;const d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key];if(d){select(sel+d);e.preventDefault();}});
+(function(){if(!n)return;const groups=[];rows.forEach(r=>{const g=groups[groups.length-1];if(g&&g.pi===r.prompt_idx)g.rows.push(r);else groups.push({pi:r.prompt_idx,rows:[r]});});
+ const desc=r=>{if(!r.tools.length)return `<b>Reply</b> <span>${esc((r.text||'').slice(0,140))}</span>`;const tc=r.tools.find(x=>x.error)||r.tools[0];return `<b>${tc.error?'✗ ':''}${esc(shortName(tc.name))}</b> <span>${esc(tc.label)}</span>${r.tools.length>1?` <span>+${r.tools.length-1}</span>`:''}`;};
+ const stepRow=r=>`<div class="step${r.errors?' err':''}${mark.has(r.idx)?' flag':''}" id="s${r.idx}" data-ix="${r.idx}"><span class="ix">${mark.has(r.idx)?'⚑':''}${r.idx}</span><span class="sw" style="background:${r.errors?RED:col[r.cat]}"></span><span class="ds">${desc(r)}</span><span class="st">${dur(r.secs)} · ${k(r.context)}</span></div>`;
+ stepsEl.innerHTML=groups.map(g=>{const p=D.prompts[g.pi],L=p?promptLabel(p):{text:'Before the first request',sys:true};const secs=g.rows.reduce((a,r)=>a+(r.secs||0),0),cost=g.rows.reduce((a,r)=>a+(r.cost||0),0);
+  return `<details class="grp${L.sys?' sys':''}" open><summary><span class="pn">${g.pi+1}</span><span class="pt">${esc(L.text)}</span><span class="pm">${p?t(p.ts)+' · ':''}${g.rows.length} step${g.rows.length===1?'':'s'} · ${dur(secs)} · ${usd(cost)}</span></summary>${g.rows.map(stepRow).join('')}</details>`;}).join('');
+ stepsEl.addEventListener('click',e=>{const row=e.target.closest('.step');if(row)select(+row.dataset.ix,false);});})();
 
-(function(){const svg=document.getElementById('orbit'),scrub=document.getElementById('scrub');if(!n)return;
+(function(){const svg=document.getElementById('orbit');if(!n)return;
  const maxCtx=Math.max(...rows.map(r=>r.context),1);const AMB=getComputedStyle(document.documentElement).getPropertyValue('--amber').trim();
- const padL=36,padR=24,plotH=150,top=34,H=top+plotH+maxR+40;
- // packed layout: dots never overlap; context drives height so growth reads as a rising line
- const xs=[];let cx=padL;rows.forEach(r=>{const rr=rad(r);cx+=rr;xs.push(cx);cx+=rr+gap;});const naturalW=cx+padR,W=Math.max(naturalW,strip.clientWidth);if(W>naturalW){const scale=(W-padL-padR)/(cx-padL);for(let j=0;j<xs.length;j++)xs[j]=padL+(xs[j]-padL)*scale;cx=W-padR;}
- const x=i=>xs[Math.max(0,Math.min(n-1,i))],y=c=>top+plotH-(c/maxCtx)*plotH,edge=i=>x(i)-rad(rows[Math.max(0,Math.min(n-1,i))])-gap/2;
- svg.setAttribute('width',W);svg.setAttribute('height',H);svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
- D.prompts.forEach((p,i)=>{if(p.call_idx>=n)return;const nx=D.prompts[i+1];const x0=edge(p.call_idx),x1=nx&&nx.call_idx<n?edge(nx.call_idx):cx;if(x1<=x0)return;const g=el('g',{},svg);
+ const padL=36,padR=12,plotH=64,top=24,H=top+plotH+maxR+20;
+ // overview strip: always fits the width, so dots shrink and may overlap in long sessions
+ const xs=[];let cx=padL;rows.forEach(r=>{const rr=rad(r);cx+=rr;xs.push(cx);cx+=rr+gap;});const W=Math.max(320,strip.clientWidth||900),scale=(W-padL-padR)/(cx-padL);for(let j=0;j<xs.length;j++)xs[j]=padL+(xs[j]-padL)*scale;cx=W-padR;const rs=Math.min(1,Math.max(0.4,scale)),R=r=>rad(r)*rs;
+ const x=i=>xs[Math.max(0,Math.min(n-1,i))],y=c=>top+plotH-(c/maxCtx)*plotH,edge=i=>x(i)-R(rows[Math.max(0,Math.min(n-1,i))])-gap*rs/2;
+ svg.setAttribute('width','100%');svg.setAttribute('height',H);svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ D.prompts.forEach((p,i)=>{if(p.call_idx>=n)return;const nx=D.prompts[i+1];const x0=edge(p.call_idx),x1=nx&&nx.call_idx<n?edge(nx.call_idx):cx;if(x1<=x0)return;const g=el('g',{class:'band'},svg);
   el('rect',{x:x0,y:4,width:x1-x0,height:H-8,rx:4,fill:'currentColor',opacity:i%2?0.06:0.025,style:'color:var(--text-primary)'},g);
-  if(x1-x0>40){const tx=el('text',{x:x0+5,y:H-8},g);tx.textContent=`${i+1}. ${p.text.slice(0,Math.max(4,(x1-x0)/6-3))}`;}
-  g.addEventListener('mousemove',e=>showTip(e,`<div class="h">Prompt ${i+1}<span class="m">${t(p.ts)} · ${usd(p.cost)}</span></div><div>${esc(p.text)}</div>`));g.addEventListener('mouseleave',hideTip);});
- [0.25,0.5,0.75,1].forEach(f=>{el('line',{x1:padL,x2:cx,y1:y(maxCtx*f),y2:y(maxCtx*f),stroke:'var(--grid)','stroke-dasharray':'2 4'},svg);const tx=el('text',{x:4,y:y(maxCtx*f)+3},svg);tx.textContent=k(maxCtx*f);});
+  if(x1-x0>14){const tx=el('text',{x:x0+4,y:H-7},g);tx.textContent=i+1;}
+  g.addEventListener('mousemove',e=>showTip(e,`<div class="h">Prompt ${i+1}<span class="m">${t(p.ts)} · ${usd(p.cost)}</span></div><div>${esc(promptLabel(p).text)}</div>`));g.addEventListener('mouseleave',hideTip);g.addEventListener('click',()=>select(p.call_idx));});
+ [0.5,1].forEach(f=>{el('line',{x1:padL,x2:cx,y1:y(maxCtx*f),y2:y(maxCtx*f),stroke:'var(--grid)','stroke-dasharray':'2 4'},svg);const tx=el('text',{x:4,y:y(maxCtx*f)+3},svg);tx.textContent=k(maxCtx*f);});
  el('line',{x1:padL,x2:cx,y1:y(0)+maxR+2,y2:y(0)+maxR+2,stroke:'var(--grid)'},svg);
  // faint line through the dots so the growth reads at a glance even when dots are small
  el('polyline',{points:rows.map(r=>`${x(r.idx)},${y(r.context)}`).join(' '),fill:'none',stroke:'var(--text-secondary)','stroke-width':0.75,opacity:0.35},svg);
  D.markers.forEach(mk=>{const i=Math.min(n-1,mk.call_idx);const xx=edge(i),isC=mk.kind==='compact';const g=el('g',{},svg);
-  el('line',{x1:xx,x2:xx,y1:top-8,y2:H-20,stroke:'var(--text-secondary)','stroke-dasharray':'4 3','stroke-width':1.5},g);
+  el('line',{x1:xx,x2:xx,y1:top-8,y2:H-12,stroke:'var(--text-secondary)','stroke-dasharray':'4 3','stroke-width':1.5},g);
   const tx=el('text',{x:xx+4,y:top},g);tx.textContent=isC?'compacted':'api error';
   g.addEventListener('mousemove',e=>showTip(e,isC?`<div class="h">Compaction<span class="m">${t(mk.ts)} · ${esc(mk.trigger)}</span></div><div>${k(mk.pre_tokens)} tokens summarised</div>`:`<div class="h">API error<span class="m">${t(mk.ts)}</span></div><div>${esc(mk.text)}</div>`));g.addEventListener('mouseleave',hideTip);});
- rows.forEach(r=>{const g=el('g',{id:'c'+r.idx,class:'dot'},svg),rr=rad(r),cy=y(r.context),i=mark.get(r.idx),X=x(r.idx);
+ rows.forEach(r=>{const g=el('g',{id:'c'+r.idx,class:'dot'},svg),rr=R(r),cy=y(r.context),i=mark.get(r.idx),X=x(r.idx);
   el('rect',{x:X-rr-gap/2,y:top-8,width:rr*2+gap,height:H-top-12,fill:'transparent'},g);
   el('circle',{class:'hl',cx:X,cy,r:rr+3.5,fill:'none',stroke:'var(--text-primary)','stroke-width':1.5},g);
   if(i)el('circle',{cx:X,cy,r:rr+1.8,fill:'none',stroke:AMB,'stroke-width':1.2},g);
   el('circle',{cx:X,cy,r:rr,fill:col[r.cat],opacity:0.92},g);
   if(r.errors)el('circle',{cx:X,cy,r:Math.max(1.5,rr*0.45),fill:RED},g);
-  g.addEventListener('mousemove',e=>showTip(e,callTip(r)));g.addEventListener('mouseleave',hideTip);g.addEventListener('click',()=>{hideTip();select(r.idx,false);strip.focus({preventScroll:true});});});
- const step=Math.max(1,Math.ceil(n/Math.max(8,(cx-padL)/60)));
- for(let i=0;i<n;i+=step){const tx=el('text',{x:x(i),y:H-22,'text-anchor':'middle'},svg);tx.textContent='#'+i;}
+  g.addEventListener('mousemove',e=>showTip(e,callTip(r)));g.addEventListener('mouseleave',hideTip);g.addEventListener('click',e=>{e.stopPropagation();hideTip();select(r.idx);stepsEl.focus({preventScroll:true});});});
  D.brief.actions.forEach(i=>{const xs0=x(i.start),xe=x(i.end);const g=el('g',{style:'cursor:pointer'},svg);
   if(xe-xs0>4)el('line',{x1:xs0,x2:xe,y1:14,y2:14,stroke:AMB,'stroke-width':1.5,opacity:0.7},g);
   el('circle',{cx:xs0,cy:14,r:7,fill:AMB},g);const tx=el('text',{x:xs0,y:17.5,'text-anchor':'middle',style:'fill:#1a1a19;font-weight:600'},g);tx.textContent=i.n;
   g.addEventListener('mousemove',e=>showTip(e,`<div class="h">⚑ ${i.n}<span class="m">calls #${i.start}${i.end!==i.start?'–'+i.end:''}</span></div><div>${esc(i.title)}</div><div class="hint">Click to open the prompt card</div>`));g.addEventListener('mouseleave',hideTip);
   g.addEventListener('click',()=>revealCard(i.n));});
- // scrubber: whole session at a glance, drag/click to scroll the strip
- const SW=1000,SH=30;scrub.setAttribute('viewBox',`0 0 ${SW} ${SH}`);scrub.setAttribute('preserveAspectRatio','none');
- const sx=i=>i/(n-1||1)*SW;rows.forEach(r=>{el('rect',{x:sx(r.idx),y:SH-6-(r.context/maxCtx)*(SH-10),width:Math.max(1,SW/n),height:(r.context/maxCtx)*(SH-10),fill:col[r.cat],opacity:0.8},scrub);});
- D.brief.actions.forEach(i=>{el('rect',{x:sx(i.start),y:SH-3,width:Math.max(2,sx(i.end)-sx(i.start)),height:3,fill:AMB,opacity:0.9},scrub);});
- const win=el('rect',{x:0,y:0,width:10,height:SH,fill:'currentColor',opacity:0.12,stroke:'var(--text-secondary)','stroke-width':1,style:'color:var(--text-primary)'},scrub);
- function syncWin(){const f0=strip.scrollLeft/W,f1=(strip.scrollLeft+strip.clientWidth)/W;win.setAttribute('x',f0*SW);win.setAttribute('width',Math.max(4,(f1-f0)*SW));}
- strip.addEventListener('keydown',e=>{if(sel==null&&(e.key==='Enter'||e.key==='ArrowRight')){select(0);e.preventDefault();}});strip.addEventListener('scroll',syncWin);addEventListener('resize',syncWin);
- const seek=e=>{const b=scrub.getBoundingClientRect();const f=(e.clientX-b.left)/b.width;strip.scrollLeft=f*W-strip.clientWidth/2;};
- let drag=false;scrub.addEventListener('mousedown',e=>{drag=true;seek(e);});addEventListener('mousemove',e=>{if(drag)seek(e);});addEventListener('mouseup',()=>drag=false);
- if(W<=strip.clientWidth)scrub.classList.add('hidden');syncWin();
 })();
 
-function evidence(i){return `<details class="evidence"><summary>Why this was flagged</summary><p>${esc(i.title)}</p><p class="sub">${esc(i.where)}</p><p class="sub">Calls #${i.start}–${i.end}${i.dollars>=0.005?' · '+usd(i.dollars)+' associated cost (not estimated savings)':''}</p><button class="btn" data-show="${i.start}">Inspect calls →</button></details>`;}
-document.getElementById('insights').innerHTML=B.actions.map((i,index)=>`<article class="action" id="ins${i.n}"><div class="action-number">${String(index+1).padStart(2,'0')}</div><div><h3>${esc(i.heading)}</h3><p>${esc(i.guidance)}</p><div class="action-buttons"><button class="btn" data-copy="${i.n}" aria-live="polite">Copy follow-up prompt</button><button class="btn" data-show="${i.start}">Inspect calls #${i.start}–${i.end}</button></div><details class="prompt"><summary>Read prompt</summary><div class="pr"><div class="ph"><span>${esc(i.paste)}</span></div><pre id="pr${i.n}">${esc(i.prompt)}</pre></div></details>${evidence(i)}</div></article>`).join('');
+function evidence(i){return `<details class="evidence"><summary>Why this was flagged</summary><p>${esc(i.title)}</p><p class="sub">${esc(i.where)}</p><p class="sub">Calls #${i.start}–${i.end}${i.dollars>=0.005?' · '+usd(i.dollars)+' associated cost (not estimated savings)':''}</p><button class="btn" data-show="${i.start}">Show steps →</button></details>`;}
+document.getElementById('insights').innerHTML=B.actions.map((i,index)=>`<article class="action" id="ins${i.n}"><div class="action-number">${String(index+1).padStart(2,'0')}</div><div><h3>${esc(i.heading)}</h3><p>${esc(i.guidance)}</p><div class="action-buttons"><button class="btn" data-copy="${i.n}" aria-live="polite">Copy follow-up prompt</button><button class="btn" data-show="${i.start}">Show steps #${i.start}–${i.end}</button></div><details class="prompt"><summary>Read prompt</summary><div class="pr"><div class="ph"><span>${esc(i.paste)}</span></div><pre id="pr${i.n}">${esc(i.prompt)}</pre></div></details>${evidence(i)}</div></article>`).join('');
 document.getElementById('observations').hidden=!B.observations.length;
 document.getElementById('observation-title').textContent=`Other observations · ${B.observations.length}`;
 const observationNames={churn:'Extended exploration',spike:'Context grew sharply',cache:'Prompt cache refreshed',compact:'Context was compacted',budget:'Output concentrated in one request'};
@@ -846,10 +865,9 @@ document.getElementById('observation-list').innerHTML=B.observations.map(i=>`<di
 function revealCard(id){const card=document.getElementById('ins'+id);if(!card)return;let p=card.parentElement;while(p){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}card.scrollIntoView({behavior:'smooth',block:'center'});}
 async function copyPrompt(b){const txt=document.getElementById('pr'+b.dataset.copy).textContent;try{if(navigator.clipboard&&isSecureContext){await navigator.clipboard.writeText(txt);}else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();if(!ok)throw Error('Clipboard unavailable');}b.textContent='Copied';}catch{b.textContent='Select text to copy';}setTimeout(()=>b.textContent='Copy follow-up prompt',2200);}
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copyPrompt(b));
-document.querySelectorAll('[data-show]').forEach(a=>a.onclick=()=>{select(+a.dataset.show);document.getElementById('strip').scrollIntoView({behavior:'smooth',block:'center'});});
+document.querySelectorAll('[data-show]').forEach(a=>a.onclick=()=>{select(+a.dataset.show);document.getElementById('diagnostics').scrollIntoView({behavior:'smooth',block:'start'});});
 document.getElementById('mix').innerHTML=`Tools: ${S.tool_mix.map(([nm,c])=>`<span class="mono">${esc(nm)}</span> ${c}`).join(' · ')}${S.subagents?` · ${S.subagents} subagent${S.subagents>1?'s':''} (${k(D.subagents.reduce((a,s)=>a+s.output,0))} output tokens, not in this context)`:''} · ${S.prompts} prompts`;
-document.querySelector('#calls tbody').innerHTML=rows.map(r=>`<tr data-ix="${r.idx}"><td class="num">${r.idx}</td><td class="mono">${t(r.ts)}</td><td class="num">${dur(r.secs)}</td><td class="num">${k(r.context)}</td><td class="num">${r.delta>=0?'+':''}${k(r.delta)}</td><td class="num">${k(r.output)}</td><td class="mono">${r.tools.map(tc=>(tc.error?'✗ ':'')+esc(tc.name)+' '+esc(tc.label)).join('<br>')}</td></tr>`).join('');
-document.querySelectorAll('#calls tr[data-ix]').forEach(tr=>tr.onclick=()=>{select(+tr.dataset.ix);document.getElementById('strip').scrollIntoView({behavior:'smooth',block:'center'});});
+if(n)select(B.actions.length?B.actions[0].start:0);else document.getElementById('diagnostics').hidden=true;
 </script></body></html>
 """
 
@@ -879,7 +897,12 @@ def main():
         out.with_suffix(".json").write_text(json.dumps({"summary": summary, "insights": insights, **data}, indent=1, default=str), encoding="utf-8")
     print_summary(data, summary, insights, out)
     if args.open:
-        webbrowser.open(out.as_uri())
+        # html_render caps inline pages at 512 KB; larger reports fall back to the browser.
+        if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "t3-code" and out.stat().st_size < 480_000:
+            print(f"T3 inline: {out}")
+        else:
+            webbrowser.open(out.as_uri())
+            print("The report has opened in the browser.")
 
 
 if __name__ == "__main__":

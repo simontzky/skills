@@ -31,10 +31,10 @@ Tuning flags: `--churn 6` (no-progress calls that make an episode), `--spike 300
 ## Report hierarchy and attention policy
 
 The first screen is a compact engineering report: a small attention strip, inline session metrics,
-and the always-visible interactive call graph. Follow-up rows sit directly below the graph, with
+follow-up rows and the step explorer. Follow-up rows sit directly below the verdict, with
 copy and inspect buttons visible without expanding anything. Request text and the last agent update
-are collapsed, as are cost breakdowns and raw call logs. Use system typography, neutral surfaces,
-and compact spacing; preserve the graph as the primary navigation surface.
+are collapsed, as are cost breakdowns. Use system typography, neutral surfaces,
+and compact spacing; keep the step list as the primary navigation surface.
 
 `review_brief()` is shared by the HTML and terminal digest. It promotes only detected sustained error,
 polling, and identical-call episodes to follow-ups (at most three; errors first, then associated cost).
@@ -48,12 +48,15 @@ Each primary follow-up has concise guidance, an expandable copyable prompt, and 
 Costs attached to evidence are associated spending, not demonstrated waste or potential savings.
 The digest prints only the verdict, three metrics, scope, and primary copyable prompts.
 
-The duration-scaled call map and selected-call details are always visible. **Cost breakdown & raw calls**
-is collapsed and contains pricing limitations, model breakdown and the raw call index. Dots have 2–5px radii
-(4px maximum in large sessions); runtime estimates are square-root scaled and capped at the 95th percentile.
-Hover is a compact activity/time/cost/context summary. Click pins full details; focus the map and press Enter
-or right arrow to start keyboard navigation, then use left/right arrows or Escape. Only primary review
-items get amber map markers. Evidence links select the relevant call on the visible map.
+**Session steps** is the main navigation: a scrolling list of calls grouped under the user's requests (harness
+events such as task notifications and slash commands get muted group headers), with the selected step's details in
+a panel beside it (below it under 640px). Both have fixed pixel heights so the page works inside T3's inline frame,
+which rejects `vh`. Up/down arrows move the selection while focus is in that section. The context chart above the
+list is an overview that always fits the width; clicking a dot or a request band selects the matching step.
+Only primary review items get amber markers. **Cost breakdown** is collapsed.
+
+With `--open` inside T3 Code (`CLAUDE_CODE_ENTRYPOINT=t3-code`) the script prints `T3 inline: <path>` instead of
+opening a browser, and the skill renders that file with `html_render`. Reports over 480 KB still open in the browser.
 
 The page is self-contained, adapts to narrow screens and dark mode, uses native disclosure controls,
 and reports clipboard failure without falsely claiming success. Keep the first screen free of raw logs.

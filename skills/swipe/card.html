@@ -327,7 +327,7 @@ function submit(){
 }
 function renderSent(st){
   var s=ui.sent, inner;
-  if(s.ok)inner='<div class="done"><div class="big">✓</div><h2 style="margin:0;padding:0">Sent to the agent</h2><p>'+s.res.decisions.length+' decisions are on their way back to the session. You can close this.</p></div>';
+  if(s.ok)inner='<div class="done"><div class="big">✓</div><h2 style="margin:0;padding:0">Answers saved</h2><p>'+s.res.decisions.length+' decisions are ready. Choose <b>Deck sent</b> in the agent\'s question to hand them over.</p></div>';
   else inner='<div class="done"><h2 style="margin:0;padding:0">Copy this into the chat</h2><p>The session could not be reached from here, so paste the result as your next message.</p>'+
     '<textarea class="copybox" readonly>'+esc(s.res.summary)+'</textarea>'+
     '<div class="row" style="width:100%"><button class="btn" data-act="retry">Retry sending</button><button class="btn primary" data-act="copy">Copy result</button></div></div>';
