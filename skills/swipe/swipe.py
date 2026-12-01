@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Swipe decision decks: serve a card page, collect the answers, hand them back.
 
-  swipe.py validate DECK.json
+  swipe.py validate DECK.json                         -> errors fail; thin details only warn
   swipe.py start DECK.json [--open] [--ttl SECONDS]   -> JSON: session, url, inline_html, height
   swipe.py wait SESSION [--timeout SECONDS]           -> prints the result; exit 3 if none yet
   swipe.py stop SESSION
@@ -25,7 +25,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 HOME = Path(os.environ.get("SWIPE_HOME", Path.home() / ".cache" / "swipe-skill"))
 FRAME_HEIGHT = 640
-CARD_KEYS = {"id", "question", "context", "details", "yes", "no", "recommend", "why", "ifYes", "ifNo"}
+CARD_KEYS = {"id", "question", "context", "details", "tradeoffs", "yes", "no", "recommend", "why", "ifYes", "ifNo"}
+THIN_DETAILS = 200  # characters; shorter details draw a (non-fatal) warning
 
 STANDALONE_CSS = """
 :root{--background:#f6f5f2;--foreground:#1c1b19;--card:#fff;--card-foreground:#1c1b19;--muted:#eceae5;
@@ -47,9 +48,9 @@ def fail(msg):
 
 
 def validate(deck):
-    """Return (errors, stats) for a deck dict."""
+    """Return (errors, stats) for a deck dict. stats["warnings"] lists non-fatal issues."""
     errors, seen = [], set()
-    stats = {"cards": 0, "depth": 0}
+    stats = {"cards": 0, "depth": 0, "warnings": []}
     if not isinstance(deck, dict):
         return ["deck must be a JSON object"], stats
     if not isinstance(deck.get("title"), str) or not deck["title"].strip():
@@ -81,6 +82,22 @@ def validate(deck):
             for key in ("context", "details", "yes", "no", "why"):
                 if key in card and not isinstance(card[key], str):
                     errors.append(f"{at}.{key}: must be a string")
+            tradeoffs = card.get("tradeoffs")
+            if tradeoffs is not None:
+                if not isinstance(tradeoffs, dict) or not tradeoffs or tradeoffs.keys() - {"yes", "no"}:
+                    errors.append(f"{at}.tradeoffs: must be an object with 'yes' and/or 'no' lists")
+                else:
+                    for side, items in tradeoffs.items():
+                        if not isinstance(items, list) or not items or not all(
+                                isinstance(t, str) and t.strip() for t in items):
+                            errors.append(f"{at}.tradeoffs.{side}: must be a non-empty list of strings")
+            details = card.get("details")
+            if not isinstance(details, str) or not details.strip():
+                stats["warnings"].append(f"{at}: no details; the pull-down sheet will be empty")
+            elif len(details.strip()) < THIN_DETAILS:
+                stats["warnings"].append(
+                    f"{at}: details are short ({len(details.strip())} chars); "
+                    "cover what each answer does, trade-offs and evidence")
             if card.get("recommend") not in (None, "yes", "no"):
                 errors.append(f"{at}.recommend: must be 'yes' or 'no'")
             for key in ("ifYes", "ifNo"):
@@ -103,6 +120,8 @@ def load_deck(path):
     errors, stats = validate(deck)
     if errors:
         fail("invalid deck:\n  " + "\n  ".join(errors))
+    for warning in stats["warnings"]:
+        print(f"swipe: warning: {warning}", file=sys.stderr)
     return deck, stats
 
 
@@ -217,7 +236,8 @@ def serve(sdir, ttl):
 
 def cmd_validate(args):
     _, stats = load_deck(args.deck)
-    print(f"ok: {stats['cards']} cards, max depth {stats['depth']}")
+    warned = len(stats["warnings"])
+    print(f"ok: {stats['cards']} cards, max depth {stats['depth']}" + (f", {warned} warning(s)" if warned else ""))
 
 
 def cmd_start(args):

@@ -22,7 +22,8 @@ failed card. Then write a JSON file (scratch directory, not the repo):
       "id": "host-owned",
       "question": "Move world saves to the host only?",
       "context": "Clients keep character saves. World state stops syncing to them.",
-      "details": "#### Why now\n...\n#### If yes\n...\n#### If no\n...",
+      "details": "#### Why now\n...\n#### What each answer does\n...\n#### Evidence\n...",
+      "tradeoffs": { "yes": ["one sync path to test"], "no": ["no migration work"] },
       "yes": "Host only",
       "no": "Keep synced",
       "recommend": "yes",
@@ -39,13 +40,15 @@ failed card. Then write a JSON file (scratch directory, not the repo):
 | `id` | yes | in the result | Stable handle, unique in the deck. |
 | `question` | yes | card headline | One binary decision. Under about 80 characters. |
 | `context` | no | card body | The one or two sentences needed to answer. |
-| `details` | no | pull-down sheet | Everything that explains the decision. |
+| `details` | no | pull-down sheet | The full case for the decision. See "Writing `details`". |
+| `tradeoffs` | no | pull-down sheet, top | `{"yes": [...], "no": [...]}`: short bullets, shown side by side. |
 | `yes` / `no` | no | right / left option | What each direction means here. Default "Yes" / "No". |
 | `recommend`, `why` | no | "Agent leans" line | Your pick (`yes` or `no`) and a one-clause reason. |
 | `ifYes` / `ifNo` | no | follow-up cards | Shown right after this card, only for that answer. |
 
-`context`, `details` and `why` take light Markdown: paragraphs, `- ` lists, `#### ` headings,
-`**bold**`, `` `code` `` and fenced code blocks. No tables, links or images.
+`context`, `details`, `why` and `tradeoffs` items take light Markdown: paragraphs, `- ` and
+`1. ` lists, `#### ` headings, `> ` quotes, `**bold**`, `` `code` `` and fenced code blocks
+(a ` ```diff ` block colours `+` / `-` lines). No tables, links or images.
 
 Rules for a deck that reads well:
 
@@ -55,9 +58,8 @@ Rules for a deck that reads well:
 - **Model the tree.** A question that only matters after a certain answer goes in that
   answer's `ifYes` / `ifNo`, never at the top level with "if you said yes earlier". Top-level
   cards are independent and are asked in order, most consequential first.
-- **Give every card `details`.** That is what pull-down is for: what each answer triggers,
-  the trade-off, the evidence (file paths, numbers, error text), and what stays reversible.
-  Write it for someone who did not follow your work.
+- **Give every card `details`**, written to the template below, for someone who did not
+  follow your work. `validate` warns when a card has none or under about 200 characters.
 - **Recommend when you have a view**, and leave `recommend` out when you do not.
 - **One deck per turn.** Collect every pending decision, whatever topic or source, into a
   single deck and a single `start`. Never run `start` more than once in a turn, and never
@@ -68,7 +70,49 @@ Rules for a deck that reads well:
 - Keep any single path under about ten cards. Only if one deck would exceed about fifteen
   top-level cards, split by topic and ask the user which deck to do first, one at a time.
 
-Check it with `python3 <skill-dir>/swipe.py validate deck.json`.
+Check it with `python3 <skill-dir>/swipe.py validate deck.json`. Errors fail it; warnings
+(thin `details`) do not, but fix them unless the card really is self-explanatory.
+
+### Writing `details`
+
+The pull-down sheet is where the user checks your reasoning. Use these sections, in this
+order, as `#### ` headings; drop one only when it has nothing true to say:
+
+1. **Why now**: what forced the decision (a bug, a deadline, a blocked task). One or two lines.
+2. **What each answer does**: the concrete result of YES and of NO: files touched, commands
+   run, follow-up work, and what NO leaves in place. Show it in a fenced block: a
+   before/after snippet, the diff, or the exact command.
+3. **Trade-offs**: cost or effort, risk (what breaks and how badly), reversibility (how to
+   undo and what that costs). Put the two-sided summary in `tradeoffs` too, three or four
+   bullets a side, so the comparison reads at a glance.
+4. **Evidence**: what you actually found: `path/file.ts:42` with what it shows, measured
+   numbers, error text as a `> ` quote, prior art as a plain-text URL. If you have no
+   evidence, write "No direct evidence; this rests on ..." and name the assumption. Never
+   invent paths, numbers or quotes.
+5. **Recommendation**: your pick in one line, and what would change it.
+
+A good body (Markdown before JSON encoding; newlines become `\n`):
+
+````markdown
+#### Why now
+Checkout times out under load; 41 of 1,203 orders failed yesterday.
+#### What each answer does
+- **Retry (yes)**: wrap the charge call in 3 retries with backoff and an idempotency key.
+- **Fail fast (no)**: keep one attempt and show "try again" in the UI.
+```diff
+- const res = await psp.charge(order)
++ const res = await retry(() => psp.charge(order, { idempotencyKey: order.id }), { tries: 3 })
+```
+#### Trade-offs
+- **Effort**: about 40 lines plus one test; no schema change.
+- **Risk**: a double charge if the key is dropped; the PSP dedupes keys for 24 h.
+- **Reversible**: yes, revert one commit.
+#### Evidence
+- `src/checkout/pay.ts:88`: single `await`, no catch.
+> PSPTimeoutError: request exceeded 10000ms (41 occurrences, logs 2026-11-30)
+#### Recommendation
+Retry. Fail fast instead if the PSP cannot guarantee idempotency on this endpoint.
+````
 
 ## 2. Show it and wait
 
