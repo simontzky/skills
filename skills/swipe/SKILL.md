@@ -1,0 +1,117 @@
+---
+name: swipe
+description: Put a set of decisions in front of the user as swipeable cards (right = yes, left = no, up = written guidance, down = details) and get the answers back into this session. Cards form a tree, so an answer can unlock follow-up cards. In T3 Code the deck renders inline in the thread; elsewhere it opens in the browser. Use when the user invokes /swipe, says "swipe", "tinder", or "decision cards", or asks to be walked through several yes/no decisions quickly. Also use it unprompted when you have three or more yes/no decisions queued for the user; with one or two, ask in chat.
+---
+
+# Swipe
+
+Turn pending decisions into a card deck, wait for the user to swipe through it, then act on
+the result. `swipe.py` (next to this file, Python 3 standard library) serves the deck on
+`127.0.0.1` and exits once the answers arrive.
+
+## 1. Write the deck
+
+Do the research first. A card the user cannot answer without asking you something is a
+failed card. Then write a JSON file (scratch directory, not the repo):
+
+```json
+{
+  "title": "Save system migration",
+  "cards": [
+    {
+      "id": "host-owned",
+      "question": "Move world saves to the host only?",
+      "context": "Clients keep character saves. World state stops syncing to them.",
+      "details": "#### Why now\n...\n#### If yes\n...\n#### If no\n...",
+      "yes": "Host only",
+      "no": "Keep synced",
+      "recommend": "yes",
+      "why": "removes the merge conflicts from the last two bug reports",
+      "ifYes": [ { "id": "migrate-old", "question": "Migrate existing client copies?", "...": "..." } ],
+      "ifNo": []
+    }
+  ]
+}
+```
+
+| Field | Required | Shown | Purpose |
+|-------|----------|-------|---------|
+| `id` | yes | in the result | Stable handle, unique in the deck. |
+| `question` | yes | card headline | One binary decision. Under about 80 characters. |
+| `context` | no | card body | The one or two sentences needed to answer. |
+| `details` | no | pull-down sheet | Everything that explains the decision. |
+| `yes` / `no` | no | right / left option | What each direction means here. Default "Yes" / "No". |
+| `recommend`, `why` | no | "Agent leans" line | Your pick (`yes` or `no`) and a one-clause reason. |
+| `ifYes` / `ifNo` | no | follow-up cards | Shown right after this card, only for that answer. |
+
+`context`, `details` and `why` take light Markdown: paragraphs, `- ` lists, `#### ` headings,
+`**bold**`, `` `code` `` and fenced code blocks. No tables, links or images.
+
+Rules for a deck that reads well:
+
+- **One decision per card, two real options.** Name both in `yes` / `no` ("Ship now" /
+  "Hold a week"), so a swipe never depends on parsing a negated question. Three or more
+  options become a chain: ask the first, put the next under `ifNo`.
+- **Model the tree.** A question that only matters after a certain answer goes in that
+  answer's `ifYes` / `ifNo`, never at the top level with "if you said yes earlier". Top-level
+  cards are independent and are asked in order, most consequential first.
+- **Give every card `details`.** That is what pull-down is for: what each answer triggers,
+  the trade-off, the evidence (file paths, numbers, error text), and what stays reversible.
+  Write it for someone who did not follow your work.
+- **Recommend when you have a view**, and leave `recommend` out when you do not.
+- Keep any single path under about ten cards. Split a larger set into decks by topic.
+
+Check it with `python3 <skill-dir>/swipe.py validate deck.json`.
+
+## 2. Show it and wait
+
+```bash
+python3 <skill-dir>/swipe.py start deck.json          # add --open to open the browser
+```
+
+This prints JSON with `session`, `url`, `inline_html`, `height` and the `wait` command.
+
+1. **T3 Code:** call `html_render` with `path` = `inline_html`, `height` = `height`, and the
+   deck title. Skip `html_preview`; the layout is fixed. **Anywhere else:** start with
+   `--open`, or give the user `url`.
+2. Run the `wait` command **in the background** (it listens for 25 minutes by default,
+   `--timeout <seconds>` changes that). In T3 Code, call `t3_background_wait` on that task.
+3. End the turn with one line: the deck is up, and `url` as the browser fallback. Do not
+   restate the cards.
+
+When the user sends the deck, `wait` exits and its output brings you back into the session.
+
+## 3. Act on the result
+
+`wait` prints one line per decision, indented by depth, and the path to the full JSON
+(`decisions[]` with `id`, `answer`, `choice`, `note`, `parent`; `unanswered[]` with a reason):
+
+```
+Swipe deck "Save system migration": completed, 3 answered
+- [YES] host-owned: Move world saves to the host only? -> Host only
+  - [NO] migrate-old: Migrate existing client copies? -> Start fresh
+    guidance: keep a backup zip for one release
+- [NOTE] ui-copy: Rename "World" to "Realm" in menus?
+  guidance: ask Jana, not my call
+Unanswered:
+- ui-icons: Swap the menu icons too? (waits on guidance for ui-copy)
+```
+
+- `YES` / `NO` are decisions. Carry them out without asking again.
+- `guidance` under a `YES` / `NO` is a condition on that answer. Honour it.
+- `NOTE` means the user declined both options and wrote what they want instead. Its
+  follow-up cards were skipped. Treat the note as an instruction, and if it leaves a
+  decision open, ask again in chat or in a new, smaller deck.
+- `Unanswered` cards were not decided. Do not assume an answer for them.
+
+Start by telling the user in a few lines what you understood and what you are doing about it.
+
+## When it does not come back
+
+- **`wait` exits 3** (timeout): it prints any partial progress, which is not a submitted
+  answer. Tell the user the deck is still open and run `wait` again, or ask in chat.
+- **The page says "Copy this into the chat"**: the frame could not reach `127.0.0.1` (a
+  phone, a remote environment). The user pastes the same text as a message; treat it
+  exactly like `wait` output and run `swipe.py stop <session>`.
+- **No Python or no way to show a page**: ask the same questions with the host's question
+  tool, parents before their follow-ups.

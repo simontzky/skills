@@ -1,0 +1,55 @@
+{
+  "title": "Swipe skill: open questions",
+  "cards": [
+    {
+      "id": "proactive",
+      "question": "Should agents reach for a swipe deck on their own?",
+      "context": "Today the skill only runs when you ask for it (`/swipe`, \"swipe\", \"tinder\"). It could also trigger itself whenever an agent has a pile of yes/no calls for you.",
+      "details": "#### What changes\n- **Yes**: the skill description tells agents to open a deck instead of asking a string of questions in chat.\n- **No**: decks appear only when you invoke the skill.\n\n#### Trade-off\nProactive decks save typing when there are many small calls, but a deck interrupts with a UI you did not ask for. A single question is always faster as plain chat.\n\n#### What I would do\nKeep it explicit until the flow has proven itself in a few real sessions.",
+      "yes": "Proactive",
+      "no": "Only when asked",
+      "recommend": "no",
+      "why": "an unrequested UI is a bigger interruption than a question",
+      "ifYes": [
+        {
+          "id": "proactive-min",
+          "question": "Only when at least three decisions are queued?",
+          "context": "Below that, the agent just asks in chat.",
+          "details": "A deck has fixed overhead: a server start, a rendered frame, a summary step. With one or two questions that overhead costs more than it saves.\n\n- **Yes**: three or more pending decisions open a deck; fewer stay in chat.\n- **No**: any binary decision may open a deck.",
+          "yes": "3+ only",
+          "no": "Any decision",
+          "recommend": "yes",
+          "why": "one card is slower than one chat question"
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "question": "Keep the review screen before sending?",
+      "context": "After the last card you see every answer and press **Send to agent**. The alternative sends the moment the last card leaves the screen.",
+      "details": "#### Why it exists\nSwipes are easy to get wrong, and the agent acts on the result as soon as it arrives. The review screen is the last point where a row can be clicked to go back.\n\n#### Cost\nOne extra `Enter` per deck.\n\n- **Yes**: keep the review step.\n- **No**: auto-send; undo is only possible while cards remain.",
+      "yes": "Keep review",
+      "no": "Auto-send",
+      "recommend": "yes",
+      "why": "a mis-swipe would otherwise be acted on immediately"
+    },
+    {
+      "id": "commit",
+      "question": "Commit the skill to your skills repo?",
+      "context": "The files sit uncommitted in `~/.t3/projects/skills/skills/swipe`, already linked into `~/.claude/skills`.",
+      "details": "#### What would be committed\n- `skills/swipe/SKILL.md`\n- `skills/swipe/swipe.py`\n- `skills/swipe/card.html`\n- `skills/swipe/examples/deck.json`\n- a new row in `README.md`\n\nThe skill already works locally either way; the symlink does not depend on a commit.",
+      "yes": "Commit",
+      "no": "Leave uncommitted",
+      "ifYes": [
+        {
+          "id": "push",
+          "question": "Push it to GitHub as well?",
+          "context": "`simontzky/skills` is the repo behind `npx skills add simontzky/skills`, so a push makes the skill installable on your other machines.",
+          "details": "- **Yes**: push `main` to `origin`. The skill becomes public if the repo is public.\n- **No**: the commit stays local until you push it yourself.",
+          "yes": "Push",
+          "no": "Local only"
+        }
+      ]
+    }
+  ]
+}
