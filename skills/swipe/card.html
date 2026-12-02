@@ -24,6 +24,12 @@ html,body{overflow-x:clip}
   border:1px solid var(--border);border-radius:calc(var(--radius) + 6px);padding:20px 20px 16px;display:flex;
   flex-direction:column;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.10);touch-action:none;cursor:grab;
   will-change:transform}
+/* A scroll container resets touch-action for its content, so set it on everything inside the card. */
+.sw .card *{touch-action:none}
+/* Phone hosts scroll the thread on a vertical drag before the page sees it, so touch keeps only the sideways swipe. */
+.sw .pull .t{display:none}
+@media (pointer:coarse){.sw .card,.sw .card *{touch-action:pan-y}.sw .pull .m{display:none}.sw .pull .t{display:inline}}
+.sw .card{-webkit-touch-callout:none}
 .sw .card.drag{cursor:grabbing}
 .sw .card.anim{transition:transform .22s ease-out,opacity .22s ease-out}
 .sw .card.peek{transform:scale(.955) translateY(12px);opacity:.55;box-shadow:none;pointer-events:none}
@@ -295,7 +301,8 @@ function cardHtml(x,peek,n){
     '<div class="ctx">'+md(c.context||"")+'</div>'+lean+
     '<div class="opts"><div class="opt no'+(c.recommend==="no"?" rec":"")+'"><small>← left</small>'+esc(noLabel(c))+'</div>'+
     '<div class="opt yes'+(c.recommend==="yes"?" rec":"")+'"><small>right →</small>'+esc(yesLabel(c))+'</div></div>'+
-    '<div class="pull">'+(hasDetails(c)?"↓ pull down for details":"")+' · ↑ swipe up to add guidance</div>'+
+    '<div class="pull"><span class="m">'+(hasDetails(c)?"↓ pull down for details":"")+' · ↑ swipe up to add guidance</span>'+
+      '<span class="t">'+(hasDetails(c)?"ⓘ details · ":"")+'★ guidance: buttons below</span></div>'+
     (peek?"":'<div class="stamp yes">'+esc(yesLabel(c))+'</div><div class="stamp no">'+esc(noLabel(c))+'</div>'+
       '<div class="stamp note">+ guidance</div><div class="stamp info">details</div>')+'</div>';
 }
@@ -337,15 +344,16 @@ function fly(dir){
   setTimeout(function(){answer(dir)},200);
 }
 function bindDrag(card){
-  if(!card)return; var sx=0,sy=0,dx=0,dy=0,on=false;
+  if(!card)return; var sx=0,sy=0,dx=0,dy=0,on=false,touch=false;
   var S={yes:card.querySelector(".stamp.yes"),no:card.querySelector(".stamp.no"),note:card.querySelector(".stamp.note"),info:card.querySelector(".stamp.info")};
   function paint(){
+    if(touch)dy=0;
     var horiz=Math.abs(dx)>=Math.abs(dy);
     card.style.transform="translate("+dx+"px,"+dy*(horiz?.35:(dy>0?.5:.8))+"px) rotate("+dx/22+"deg)";
     S.yes.style.opacity=horiz&&dx>0?Math.min(1,dx/THRESH):0; S.no.style.opacity=horiz&&dx<0?Math.min(1,-dx/THRESH):0;
     S.note.style.opacity=!horiz&&dy<0?Math.min(1,-dy/THRESH):0; S.info.style.opacity=!horiz&&dy>0?Math.min(1,dy/(THRESH*.7)):0;
   }
-  card.addEventListener("pointerdown",function(e){ if(e.button)return; on=true; sx=e.clientX; sy=e.clientY; dx=dy=0;
+  card.addEventListener("pointerdown",function(e){ if(e.button)return; on=true; touch=e.pointerType==="touch"; sx=e.clientX; sy=e.clientY; dx=dy=0;
     card.classList.remove("anim"); card.classList.add("drag"); try{card.setPointerCapture(e.pointerId)}catch(_){ } });
   card.addEventListener("pointermove",function(e){ if(!on)return; dx=e.clientX-sx; dy=e.clientY-sy; paint() });
   function end(){ if(!on)return; on=false; card.classList.remove("drag");
@@ -354,7 +362,11 @@ function bindDrag(card){
     card.classList.add("anim"); var up=!horiz&&dy<-THRESH, down=!horiz&&dy>THRESH*.7; dx=dy=0; paint();
     if(up)openSheet("composer"); else if(down)openSheet("details");
   }
-  card.addEventListener("pointerup",end); card.addEventListener("pointercancel",end);
+  card.addEventListener("pointerup",end);
+  // A cancel means the host took the gesture for scrolling, so it never answers a card.
+  card.addEventListener("pointercancel",function(){ if(!on)return; on=false; card.classList.remove("drag"); card.classList.add("anim"); dx=dy=0; paint() });
+  // WebKit can ignore touch-action inside an embedded frame, so claim sideways drags by hand.
+  card.addEventListener("touchmove",function(e){ if(on&&e.cancelable&&Math.abs(dx)>8)e.preventDefault() },{passive:false});
 }
 
 function renderSummary(st){
