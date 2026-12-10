@@ -36,7 +36,7 @@
     {
       "id": "commit",
       "question": "Commit the skill to your skills repo?",
-      "context": "The files sit uncommitted in `~/.t3/projects/skills/skills/swipe`, already linked into `~/.claude/skills`.",
+      "context": "The files sit uncommitted in `~/code/skills/skills/swipe`, already linked into `~/.claude/skills`.",
       "details": "#### What would be committed\n- `skills/swipe/SKILL.md`\n- `skills/swipe/swipe.py`\n- `skills/swipe/card.html`\n- `skills/swipe/examples/deck.json`\n- a new row in `README.md`\n\nThe skill already works locally either way; the symlink does not depend on a commit.",
       "yes": "Commit",
       "no": "Leave uncommitted",
@@ -44,7 +44,7 @@
         {
           "id": "push",
           "question": "Push it to GitHub as well?",
-          "context": "`simontzky/skills` is the repo behind `npx skills add simontzky/skills`, so a push makes the skill installable on your other machines.",
+          "context": "If your skills repo is on GitHub, a push makes the skill installable on your other machines with `npx skills add <owner>/<repo>`.",
           "details": "- **Yes**: push `main` to `origin`. The skill becomes public if the repo is public.\n- **No**: the commit stays local until you push it yourself.",
           "yes": "Push",
           "no": "Local only"
