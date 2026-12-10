@@ -55,7 +55,7 @@ body{background:var(--background);color:var(--foreground);margin:0}
 <li>Same voice at every depth.</li>
 </ol>
 <details data-layer="4" ><summary><span class="tag">L4</span>Source: the rules section as written</summary>
-<pre>$ sed -n '/^## Structure rules/,/^## Canonical/p' .claude/skills/info-layers/SKILL.md | head -6
+<pre>$ sed -n '/^## Structure rules/,/^## Canonical/p' skills/info-layers/SKILL.md | head -6
 ## Structure rules
 
 1. **Tree, not list.** L0 has one L1. L1 has one L2. Each L2 *section* may have its own L3.
@@ -65,24 +65,30 @@ body{background:var(--background);color:var(--foreground);margin:0}
 </details>
 </details>
 <h2>Where the files are and how they are wired</h2>
-<p>The skill sources live inside this repo under <code>.claude/skills/</code>, so they are version-controlled here. Two symlinks in <code>~/.claude/skills/</code> point back at them, which makes them available in every Claude Code session without copying. The README lists both skills.</p>
+<p>Each skill lives in its own folder under <code>skills/&lt;name&gt;/</code> in this repo, so it is version-controlled and installable with <code>npx skills add</code>. Two symlinks in <code>~/.claude/skills/</code> point back at the folders, which makes local edits available in every Claude Code session without reinstalling. The README lists both skills.</p>
 <details data-layer="3" ><summary><span class="tag">L3</span>File list, symlinks, and git state</summary>
 <ul>
-<li><code>.claude/skills/info-layers/SKILL.md</code>, 108 lines</li>
-<li><code>.claude/skills/layered-response/SKILL.md</code>, plus <code>template.html</code></li>
+<li><code>skills/info-layers/SKILL.md</code>, 108 lines</li>
+<li><code>skills/layered-response/SKILL.md</code>, plus <code>template.html</code></li>
 <li><code>README.md</code>, rewritten with a skill table</li>
 </ul>
-<p>Nothing is committed yet. The working tree has one modified file and one untracked directory.</p>
+<p>All three are in one commit; the working tree is clean.</p>
 <details data-layer="4" ><summary><span class="tag">L4</span>Shell transcript</summary>
-<pre>$ ln -sfn "$PWD/.claude/skills/info-layers" ~/.claude/skills/info-layers
-$ ln -sfn "$PWD/.claude/skills/layered-response" ~/.claude/skills/layered-response
+<pre>$ ln -sfn "$PWD/skills/info-layers" ~/.claude/skills/info-layers
+$ ln -sfn "$PWD/skills/layered-response" ~/.claude/skills/layered-response
 $ ls -la ~/.claude/skills | grep -E 'info-layers|layered-response'
-lrwxr-xr-x@  1 simontzky  staff    63 Oct 30 19:20 info-layers -> /Users/simontzky/.t3/projects/skills/.claude/skills/info-layers
-lrwxr-xr-x@  1 simontzky  staff    68 Oct 30 19:20 layered-response -> /Users/simontzky/.t3/projects/skills/.claude/skills/layered-response
+lrwxrwxrwx  1 you  you    40 Oct 30 19:20 info-layers -> /home/you/code/skills/skills/info-layers
+lrwxrwxrwx  1 you  you    45 Oct 30 19:20 layered-response -> /home/you/code/skills/skills/layered-response
+
+$ git log --oneline -1 --stat
+3f9c2ab Add info-layers and layered-response skills
+ README.md                              |  20 ++-
+ skills/info-layers/SKILL.md            | 108 ++++++++++
+ skills/layered-response/SKILL.md       | 109 ++++++++++
+ skills/layered-response/template.html  |  53 +++++
 
 $ git status --short
- M README.md
-?? .claude/</pre>
+$</pre>
 </details>
 </details>
 <h2>Caveats from this run</h2>
