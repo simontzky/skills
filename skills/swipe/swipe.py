@@ -4,29 +4,62 @@
   swipe.py validate DECK.json                         -> errors fail; thin details only warn
   swipe.py start DECK.json [--open] [--ttl SECONDS]   -> JSON: session, url, inline_html, height
   swipe.py wait SESSION [--timeout SECONDS]           -> prints the result; exit 3 if none yet
-  swipe.py stop SESSION
+  swipe.py status SESSION                             -> open | answered | discarded | expired
+  swipe.py discard SESSION                            -> reject the deck (alias: stop)
+  swipe.py doctor                                     -> hub, reachability and Tailscale report
+  swipe.py expose [--https PORT]                      -> publish the hub on this tailnet over HTTPS
 
-Python 3 standard library only. The server binds 127.0.0.1 and exits once a result arrives.
+Python 3 standard library only; runs on macOS, Linux and Windows. One shared hub process
+serves every deck on 127.0.0.1:<SWIPE_PORT, default 7391>, each under its own secret token.
+Phones and other machines reach it through `tailscale serve` (HTTPS, tailnet only) or through
+SWIPE_PUBLIC_URL; the page tries that address first and falls back to 127.0.0.1.
 """
 import argparse
+import base64
+import hashlib
 import json
+import mimetypes
 import os
 import re
 import secrets
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-HOME = Path(os.environ.get("SWIPE_HOME", Path.home() / ".cache" / "swipe-skill"))
+IS_WINDOWS = os.name == "nt"
+
+
+def default_home():
+    if IS_WINDOWS:
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    else:
+        base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "swipe-skill"
+
+
+HOME = Path(os.environ.get("SWIPE_HOME") or default_home())
+PORT = int(os.environ.get("SWIPE_PORT") or 7391)
+HUB_IDLE = 10 * 60  # seconds the hub stays up with no open deck
 FRAME_HEIGHT = 640
-CARD_KEYS = {"id", "question", "context", "details", "tradeoffs", "yes", "no", "recommend", "why", "ifYes", "ifNo"}
+CARD_KEYS = {"id", "question", "context", "details", "tradeoffs", "yes", "no", "recommend", "why",
+             "images", "ifYes", "ifNo"}
 THIN_DETAILS = 200  # characters; shorter details draw a (non-fatal) warning
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif"}
+EMBED_MAX = 256 * 1024        # images up to this size are embedded in the page as data URIs
+EMBED_TOTAL = 3 * 1024 * 1024  # ...until the page carries this much; the rest are served by the hub
+IMAGE_MAX = 25 * 1024 * 1024
+MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*([^)\s]+)\s*\)")
+TOKEN_ROUTE = re.compile(r"/s/([A-Za-z0-9_-]{8,})(/[^?#]*)?$")
 
 STANDALONE_CSS = """
 :root{--background:#f6f5f2;--foreground:#1c1b19;--card:#fff;--card-foreground:#1c1b19;--muted:#eceae5;
@@ -42,15 +75,45 @@ html{background:var(--background)}body{margin:0;padding:24px 16px}
 """
 
 
-def fail(msg):
+def fail(msg, code=1):
     print(f"swipe: {msg}", file=sys.stderr)
-    sys.exit(1)
+    sys.exit(code)
 
 
-def validate(deck):
+def py_cmd():
+    """How to re-run this script from a shell on this OS."""
+    parts = [sys.executable, str(Path(__file__).resolve())]
+    return subprocess.list2cmdline(parts) if IS_WINDOWS else " ".join(shlex.quote(p) for p in parts)
+
+
+# ---------------------------------------------------------------- deck
+
+def is_remote_src(src):
+    return bool(re.match(r"(?i)^(https?:|data:image/)", src))
+
+
+def card_image_srcs(card):
+    """Every image source a card names: its `images` list and Markdown images in context/details."""
+    srcs = []
+    for img in card.get("images") or []:
+        src = img if isinstance(img, str) else img.get("src") if isinstance(img, dict) else None
+        if isinstance(src, str):
+            srcs.append(src)
+    for key in ("context", "details"):
+        if isinstance(card.get(key), str):
+            srcs.extend(m.group(2) for m in MD_IMAGE.finditer(card[key]))
+    return srcs
+
+
+def resolve_local(src, base_dir):
+    path = Path(os.path.expanduser(src[7:] if src.startswith("file://") else src))
+    return path if path.is_absolute() else (base_dir / path)
+
+
+def validate(deck, base_dir=None):
     """Return (errors, stats) for a deck dict. stats["warnings"] lists non-fatal issues."""
     errors, seen = [], set()
-    stats = {"cards": 0, "depth": 0, "warnings": []}
+    stats = {"cards": 0, "depth": 0, "images": 0, "warnings": []}
     if not isinstance(deck, dict):
         return ["deck must be a JSON object"], stats
     if not isinstance(deck.get("title"), str) or not deck["title"].strip():
@@ -91,6 +154,34 @@ def validate(deck):
                         if not isinstance(items, list) or not items or not all(
                                 isinstance(t, str) and t.strip() for t in items):
                             errors.append(f"{at}.tradeoffs.{side}: must be a non-empty list of strings")
+            images = card.get("images")
+            if images is not None:
+                if not isinstance(images, list) or not images:
+                    errors.append(f"{at}.images: must be a non-empty list")
+                else:
+                    for j, img in enumerate(images):
+                        ok = isinstance(img, str) and img.strip() or (
+                            isinstance(img, dict) and isinstance(img.get("src"), str) and img["src"].strip()
+                            and not img.keys() - {"src", "alt"}
+                            and isinstance(img.get("alt", ""), str))
+                        if not ok:
+                            errors.append(f"{at}.images[{j}]: a path/URL string or {{\"src\", \"alt\"}}")
+            for src in card_image_srcs(card):
+                stats["images"] += 1
+                if is_remote_src(src):
+                    continue
+                if base_dir is None:
+                    continue
+                path = resolve_local(src, base_dir)
+                if not path.is_file():
+                    errors.append(f"{at}: image not found: {src}")
+                elif path.suffix.lower() not in IMAGE_EXT:
+                    errors.append(f"{at}: not an image type ({', '.join(sorted(IMAGE_EXT))}): {src}")
+                elif path.stat().st_size > IMAGE_MAX:
+                    errors.append(f"{at}: image over {IMAGE_MAX // 2**20} MB: {src}")
+                elif path.stat().st_size > 4 * 2**20:
+                    stats["warnings"].append(f"{at}: large image ({path.stat().st_size // 2**20} MB), "
+                                             f"slow on a phone: {src}")
             details = card.get("details")
             if not isinstance(details, str) or not details.strip():
                 stats["warnings"].append(f"{at}: no details; the pull-down sheet will be empty")
@@ -117,26 +208,84 @@ def load_deck(path):
         deck = json.loads(text)
     except (OSError, json.JSONDecodeError) as exc:
         fail(f"cannot read deck: {exc}")
-    errors, stats = validate(deck)
+    base_dir = Path.cwd() if path == "-" else Path(path).resolve().parent
+    errors, stats = validate(deck, base_dir)
     if errors:
         fail("invalid deck:\n  " + "\n  ".join(errors))
     for warning in stats["warnings"]:
         print(f"swipe: warning: {warning}", file=sys.stderr)
-    return deck, stats
+    return deck, stats, base_dir
 
 
-def build_html(deck, endpoint, standalone):
+def bundle_images(deck, base_dir, sdir):
+    """Rewrite local image paths: small ones become data URIs, the rest are copied to the
+    session and referenced as `swipe-img:<n>`, which the page loads from the hub."""
+    budget = [EMBED_TOTAL]
+    done = {}
+
+    def convert(src):
+        if is_remote_src(src):
+            return src
+        path = resolve_local(src, base_dir).resolve()
+        if path in done:
+            return done[path]
+        size = path.stat().st_size
+        ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if path.suffix.lower() == ".svg":
+            ctype = "image/svg+xml"
+        if size <= EMBED_MAX and size <= budget[0]:
+            budget[0] -= size
+            out = f"data:{ctype};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+        else:
+            (sdir / "img").mkdir(exist_ok=True)
+            n = len(list((sdir / "img").iterdir()))
+            shutil.copyfile(path, sdir / "img" / f"{n}{path.suffix.lower()}")
+            out = f"swipe-img:{n}"
+        done[path] = out
+        return out
+
+    def walk(cards):
+        for card in cards or []:
+            if card.get("images"):
+                card["images"] = [{"src": convert(i), "alt": ""} if isinstance(i, str)
+                                  else {"src": convert(i["src"]), "alt": i.get("alt", "")}
+                                  for i in card["images"]]
+            for key in ("context", "details"):
+                if isinstance(card.get(key), str):
+                    card[key] = MD_IMAGE.sub(lambda m: f"![{m.group(1)}]({convert(m.group(2))})", card[key])
+            walk(card.get("ifYes"))
+            walk(card.get("ifNo"))
+
+    walk(deck["cards"])
+    return deck
+
+
+def build_html(deck, endpoints, standalone):
     html = (HERE / "card.html").read_text(encoding="utf-8")
     deck_json = json.dumps(deck, ensure_ascii=False).replace("</", "<\\/")
     html = html.replace("/*__STANDALONE_CSS__*/", STANDALONE_CSS if standalone else "")
-    html = html.replace('"__ENDPOINT__"', json.dumps(endpoint))
+    html = html.replace('"__ENDPOINTS__"', json.dumps(endpoints).replace("</", "<\\/"))
     return html.replace("__DECK_JSON__", deck_json)
 
 
 def write_atomic(path, text):
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    for attempt in range(20):  # Windows refuses to replace a file another process has open
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+
+
+def read_json(path, default=None):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
 
 
 def session_dir(arg):
@@ -148,65 +297,239 @@ def session_dir(arg):
     return path
 
 
-# ---------------------------------------------------------------- server
+def session_status(sdir):
+    if (sdir / "result.json").exists():
+        return "answered"
+    if (sdir / "discarded").exists():
+        return "discarded"
+    meta = read_json(sdir / "session.json", {})
+    if meta.get("expires") and time.time() > meta["expires"]:
+        return "expired"
+    return "open"
 
-def serve(sdir, ttl):
-    deck = json.loads((sdir / "deck.json").read_text(encoding="utf-8"))
-    token = (sdir / "token").read_text().strip()
-    base = f"/s/{token}"
-    done = threading.Event()
+
+# ---------------------------------------------------------------- reachability
+
+def tailscale_bin():
+    found = shutil.which("tailscale")
+    if found:
+        return found
+    candidates = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
+    if IS_WINDOWS:
+        candidates.append(str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe"))
+    return next((c for c in candidates if Path(c).is_file()), None)
+
+
+def tailscale(*args, timeout=4):
+    exe = tailscale_bin()
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout,
+                             stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out if out.returncode == 0 else None
+
+
+def tailscale_serve_url():
+    """The https://host[:port][/mount] that `tailscale serve` proxies to this hub, if any."""
+    out = tailscale("serve", "status", "--json")
+    if not out:
+        return None
+    try:
+        status = json.loads(out.stdout or "{}")
+    except ValueError:
+        return None
+    for hostport, web in (status.get("Web") or {}).items():
+        for mount, handler in (web.get("Handlers") or {}).items():
+            proxy = (handler or {}).get("Proxy") or ""
+            m = re.match(r"^(?:https?://)?(127\.0\.0\.1|localhost|\[::1\])?:?(\d+)/?$", proxy)
+            if m and int(m.group(2)) == PORT:
+                host = hostport[:-4] if hostport.endswith(":443") else hostport
+                return f"https://{host}{mount.rstrip('/')}"
+    return None
+
+
+def public_base():
+    env = os.environ.get("SWIPE_PUBLIC_URL", "").strip().rstrip("/")
+    if env:
+        return env, "SWIPE_PUBLIC_URL"
+    url = tailscale_serve_url()
+    return (url, "tailscale serve") if url else (None, None)
+
+
+# ---------------------------------------------------------------- hub (server)
+
+def hub_version():
+    digest = hashlib.sha1()
+    for name in ("swipe.py", "card.html"):
+        digest.update((HERE / name).read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def hub_health(timeout=1.0):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return data if data.get("swipe") else {"foreign": True}
+    except urllib.error.HTTPError:
+        return {"foreign": True}
+    except (OSError, ValueError):
+        return None
+
+
+def spawn_detached(args, log_path):
+    kwargs = {"stdin": subprocess.DEVNULL}
+    if IS_WINDOWS:
+        kwargs["creationflags"] = (subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000008  # DETACHED_PROCESS
+                                   | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        kwargs["start_new_session"] = True
+    with open(log_path, "a", encoding="utf-8") as log:
+        subprocess.Popen(args, stdout=log, stderr=log, **kwargs)
+
+
+def stop_pid(pid):
+    try:
+        os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
+    except (OSError, ValueError):
+        pass
+
+
+def ensure_hub():
+    """Make sure a hub running this version of the code listens on PORT."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    version = hub_version()
+    health = hub_health()
+    if health and health.get("foreign"):
+        fail(f"port {PORT} is taken by something else; set SWIPE_PORT to a free port")
+    if health and health.get("version") == version:
+        return
+    if health:  # an older hub: replace it so the page and the server match
+        try:
+            stop_pid(int((HOME / "hub.pid").read_text().strip()))
+        except (OSError, ValueError):
+            fail(f"an outdated swipe hub holds port {PORT} and its pid is unknown; stop it and retry")
+        for _ in range(40):
+            if not hub_health(0.3):
+                break
+            time.sleep(0.1)
+    spawn_detached([sys.executable, str(Path(__file__).resolve()), "_hub"], HOME / "hub.log")
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        health = hub_health(0.5)
+        if health and health.get("version") == version:
+            return
+        time.sleep(0.1)
+    fail(f"swipe hub did not start on port {PORT}; see {HOME / 'hub.log'}")
+
+
+def run_hub():
+    version = hub_version()
+    tokens = {}
+    lock = threading.Lock()
+    last_open = [time.time()]
+
+    def lookup(token):
+        with lock:
+            sdir = tokens.get(token)
+            if sdir and sdir.is_dir():
+                return sdir
+            tokens.clear()
+            for meta_path in HOME.glob("*/session.json"):
+                meta = read_json(meta_path, {})
+                if meta.get("token"):
+                    tokens[meta["token"]] = meta_path.parent
+            return tokens.get(token)
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, fmt, *args):
             sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
 
-        def reply(self, code, body, ctype="application/json"):
+        def reply(self, code, body, ctype="application/json", charset=True):
             data = body if isinstance(body, bytes) else body.encode("utf-8")
             self.send_response(code)
-            self.send_header("Content-Type", ctype + "; charset=utf-8")
+            self.send_header("Content-Type", ctype + ("; charset=utf-8" if charset else ""))
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Headers", "content-type")
             self.send_header("Access-Control-Allow-Private-Network", "true")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
-            self.wfile.write(data)
+            if self.command != "HEAD":
+                self.wfile.write(data)
 
-        def route(self):
+        def target(self):
             path = self.path.split("?", 1)[0].rstrip("/")
-            return path[len(base):] if path.startswith(base) else None
+            m = TOKEN_ROUTE.search(path)
+            if not m:
+                return None, path
+            return lookup(m.group(1)), (m.group(2) or "")
 
         def do_OPTIONS(self):
             self.reply(204, b"")
 
         def do_GET(self):
-            route = self.route()
+            sdir, route = self.target()
+            if sdir is None:
+                if route.endswith("/health"):
+                    self.reply(200, json.dumps({"swipe": True, "version": version}))
+                else:
+                    self.reply(404, '{"error":"not found"}')
+                return
             if route == "":
-                origin = f"http://{self.headers.get('Host')}"
-                self.reply(200, build_html(deck, origin + base, True), "text/html")
+                deck = read_json(sdir / "deck.json")
+                self.reply(200, build_html(deck, [""], True), "text/html")
             elif route == "/state":
-                state = {"history": [], "done": (sdir / "result.json").exists(),
-                         "discarded": (sdir / "discarded").exists()}
-                progress = sdir / "progress.json"
-                if progress.exists():
-                    state["history"] = json.loads(progress.read_text(encoding="utf-8")).get("history", [])
-                self.reply(200, json.dumps(state))
+                status = session_status(sdir)
+                progress = read_json(sdir / "progress.json", {})
+                self.reply(200, json.dumps({"history": progress.get("history", []),
+                                            "done": status == "answered",
+                                            "discarded": status in ("discarded", "expired"),
+                                            "status": status}))
+            elif re.fullmatch(r"/img/\d+", route):
+                n = route.rsplit("/", 1)[1]
+                files = [p for p in (sdir / "img").glob(f"{n}.*") if p.suffix in IMAGE_EXT]
+                if not files:
+                    self.reply(404, '{"error":"not found"}')
+                    return
+                ctype = "image/svg+xml" if files[0].suffix == ".svg" else (
+                    mimetypes.guess_type(files[0].name)[0] or "application/octet-stream")
+                self.reply(200, files[0].read_bytes(), ctype, charset=False)
             else:
                 self.reply(404, '{"error":"not found"}')
 
+        do_HEAD = do_GET
+
         def do_POST(self):
-            route = self.route()
+            sdir, route = self.target()
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if length else b""
+            except (ValueError, OSError):
+                self.reply(400, '{"error":"bad request"}')
+                return
+            if sdir is None:
+                self.reply(404, '{"error":"not found"}')
+                return
+            status = session_status(sdir)
             if route == "/discard":
-                if not (sdir / "result.json").exists():
+                if status != "answered":
                     write_atomic(sdir / "discarded", time.strftime("%H:%M:%S"))
                 self.reply(200, '{"ok":true}')
                 return
             if route not in ("/progress", "/result"):
                 self.reply(404, '{"error":"not found"}')
                 return
+            if status not in ("open", "answered"):
+                self.reply(410, json.dumps({"error": status}))
+                return
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                payload = json.loads(raw.decode("utf-8"))
                 assert isinstance(payload.get("result"), dict)
             except Exception:
                 self.reply(400, '{"error":"bad payload"}')
@@ -215,125 +538,185 @@ def serve(sdir, ttl):
             write_atomic(sdir / "progress.json", text)
             if route == "/result":
                 write_atomic(sdir / "result.json", text)
-                done.set()
             self.reply(200, '{"ok":true}')
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    write_atomic(sdir / "port", str(httpd.server_address[1]))
-    (sdir / "pid").write_text(str(os.getpid()))
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError as exc:
+        fail(f"cannot bind 127.0.0.1:{PORT}: {exc}")
+    httpd.daemon_threads = True
+    write_atomic(HOME / "hub.pid", str(os.getpid()))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    end, grace = time.time() + ttl, 1.5
-    while not done.is_set() and time.time() < end:
-        if (sdir / "discarded").exists():
-            grace = 6  # stay up so open pages poll /state and show "discarded"
-            break
-        done.wait(0.5)
-    time.sleep(grace)  # let the page's last response flush
+    sys.stderr.write(f"{time.strftime('%H:%M:%S')} swipe hub {version} on 127.0.0.1:{PORT}\n")
+    try:
+        while True:
+            time.sleep(15)
+            if any(session_status(p.parent) == "open" for p in HOME.glob("*/session.json")):
+                last_open[0] = time.time()
+            elif time.time() - last_open[0] > HUB_IDLE:
+                break
+    except KeyboardInterrupt:
+        pass
     httpd.shutdown()
+    try:
+        if (HOME / "hub.pid").read_text().strip() == str(os.getpid()):
+            (HOME / "hub.pid").unlink()
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------- commands
 
 def cmd_validate(args):
-    _, stats = load_deck(args.deck)
+    _, stats, _ = load_deck(args.deck)
     warned = len(stats["warnings"])
-    print(f"ok: {stats['cards']} cards, max depth {stats['depth']}" + (f", {warned} warning(s)" if warned else ""))
+    print(f"ok: {stats['cards']} cards, max depth {stats['depth']}"
+          + (f", {stats['images']} image(s)" if stats["images"] else "")
+          + (f", {warned} warning(s)" if warned else ""))
 
 
 def cmd_start(args):
-    deck, stats = load_deck(args.deck)
+    deck, stats, base_dir = load_deck(args.deck)
+    ensure_hub()
     slug = re.sub(r"[^a-z0-9]+", "-", deck["title"].lower()).strip("-")[:32] or "deck"
-    sdir = HOME / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug}"
+    sdir = HOME / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug}-{secrets.token_hex(2)}"
     sdir.mkdir(parents=True)
+    deck = bundle_images(deck, base_dir, sdir)
+    token = secrets.token_urlsafe(16)
+    local = f"http://127.0.0.1:{PORT}/s/{token}"
+    public, via = public_base()
+    remote = f"{public}/s/{token}" if public else None
     write_atomic(sdir / "deck.json", json.dumps(deck, ensure_ascii=False, indent=2))
-    (sdir / "token").write_text(secrets.token_urlsafe(16))
-    with open(sdir / "server.log", "w") as log:
-        subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "_serve", str(sdir), "--ttl", str(args.ttl)],
-            stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-        )
-    deadline = time.time() + 8
-    while not (sdir / "port").exists():
-        if time.time() > deadline:
-            fail(f"server did not start; see {sdir / 'server.log'}")
-        time.sleep(0.05)
-    port = (sdir / "port").read_text().strip()
-    endpoint = f"http://127.0.0.1:{port}/s/{(sdir / 'token').read_text().strip()}"
-    write_atomic(sdir / "inline.html", build_html(deck, endpoint, False))
+    write_atomic(sdir / "session.json", json.dumps({
+        "token": token, "local_url": local, "public_url": remote, "public_via": via,
+        "created": time.time(), "expires": time.time() + args.ttl,
+    }, indent=2))
+    endpoints = [remote, local] if remote else [local]
+    write_atomic(sdir / "inline.html", build_html(deck, endpoints, False))
     if args.open:
-        webbrowser.open(endpoint)
-    print(json.dumps({
+        webbrowser.open(local)
+    out = {
         "session": str(sdir),
-        "url": endpoint,
+        "url": remote or local,
+        "local_url": local,
+        "reachable_from_other_devices": bool(remote),
         "inline_html": str(sdir / "inline.html"),
         "height": FRAME_HEIGHT,
         "cards": stats["cards"],
-        "wait": f"python3 {Path(__file__).resolve()} wait {sdir}",
-    }, indent=2))
-
-
-def session_status(sdir):
-    if (sdir / "result.json").exists():
-        return "answered"
-    if (sdir / "discarded").exists():
-        return "discarded"
-    return "open"
+        "wait": f"{py_cmd()} wait {shlex.quote(str(sdir)) if not IS_WINDOWS else subprocess.list2cmdline([str(sdir)])}",
+    }
+    if not remote:
+        out["note"] = ("Only this machine can reach the deck. For phones and other devices run "
+                       f"`{py_cmd()} expose` once (Tailscale) or set SWIPE_PUBLIC_URL.")
+    print(json.dumps(out, indent=2))
 
 
 def cmd_wait(args):
     sdir = session_dir(args.session)
     deadline = time.time() + args.timeout
-    result = sdir / "result.json"
     while session_status(sdir) == "open" and time.time() < deadline:
         time.sleep(0.4)
-    if session_status(sdir) == "discarded":
-        print("Deck was DISCARDED: no answers were given. Do not act on it.")
+    status = session_status(sdir)
+    if status in ("discarded", "expired"):
+        print(f"Deck was {status.upper()}: no answers were given. Do not act on it.")
         sys.exit(4)
+    result = sdir / "result.json"
     if result.exists():
-        payload = json.loads(result.read_text(encoding="utf-8"))
+        payload = read_json(result)
         print(payload["result"]["summary"])
         print(f"\nFull result: {result}")
         return
-    progress = sdir / "progress.json"
-    if progress.exists():
-        payload = json.loads(progress.read_text(encoding="utf-8"))
+    progress = read_json(sdir / "progress.json")
+    if progress:
         print("No final answer yet. Progress so far (not sent):")
-        print(payload["result"]["summary"])
+        print(progress["result"]["summary"])
     else:
         print("No answer yet; the deck has not been touched.")
-    port, token = (sdir / "port").read_text().strip(), (sdir / "token").read_text().strip()
-    print(f"\nStill open at http://127.0.0.1:{port}/s/{token} : run wait again to keep listening.")
+    meta = read_json(sdir / "session.json", {})
+    if not hub_health():
+        ensure_hub()  # the hub idled out or the machine restarted; bring it back for the open deck
+    print(f"\nStill open at {meta.get('public_url') or meta.get('local_url')} : run wait again to keep listening.")
     sys.exit(3)
 
 
 def cmd_discard(args):
-    """Reject a deck: mark it discarded (unless already answered) and shut its server down."""
+    """Reject a deck: mark it discarded (unless already answered). Open pages notice within seconds."""
     sdir = session_dir(args.session)
-    status = session_status(sdir)
-    if status == "answered":
+    if session_status(sdir) == "answered":
         print("answered (nothing to discard; answers kept)")
     else:
         write_atomic(sdir / "discarded", time.strftime("%H:%M:%S"))
-        print("discarded")  # the server sees the marker and exits after a short grace period
+        print("discarded")
 
 
 def cmd_status(args):
-    sdir = session_dir(args.session)
-    print(session_status(sdir))
+    print(session_status(session_dir(args.session)))
+
+
+def cmd_doctor(args):
+    health = hub_health()
+    public, via = public_base()
+    exe = tailscale_bin()
+    ts = tailscale("status", "--json") if exe else None
+    self_name = None
+    if ts:
+        try:
+            self_name = (json.loads(ts.stdout).get("Self") or {}).get("DNSName", "").rstrip(".") or None
+        except ValueError:
+            pass
+    report = {
+        "platform": sys.platform,
+        "python": sys.version.split()[0],
+        "home": str(HOME),
+        "port": PORT,
+        "hub": "running" if health and not health.get("foreign") else "port taken by another app"
+               if health else "not running (starts with the next deck)",
+        "public_url": public,
+        "public_via": via,
+        "tailscale": exe or None,
+        "tailscale_host": self_name,
+    }
+    if not public:
+        report["next_step"] = (f"run `{py_cmd()} expose` to publish the hub on your tailnet"
+                               if self_name else
+                               "install Tailscale (or set SWIPE_PUBLIC_URL to an HTTPS address that proxies "
+                               f"to 127.0.0.1:{PORT}) so phones and other machines can reach decks")
+    print(json.dumps(report, indent=2))
+
+
+def cmd_expose(args):
+    if not tailscale_bin():
+        fail("tailscale is not installed; install it or set SWIPE_PUBLIC_URL instead")
+    existing = tailscale_serve_url()
+    if existing:
+        print(f"already exposed: {existing}")
+        return
+    out = tailscale("serve", "--bg", f"--https={args.https}", f"http://127.0.0.1:{PORT}", timeout=20)
+    if not out:
+        fail(f"`tailscale serve --bg --https={args.https} http://127.0.0.1:{PORT}` failed; "
+             "HTTPS certificates must be enabled for the tailnet (admin console > DNS)")
+    url = tailscale_serve_url()
+    print(f"exposed on the tailnet: {url}" if url else out.stdout.strip())
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("validate"); p.add_argument("deck"); p.set_defaults(fn=cmd_validate)
     p = sub.add_parser("start"); p.add_argument("deck"); p.add_argument("--open", action="store_true")
-    p.add_argument("--ttl", type=int, default=4 * 3600); p.set_defaults(fn=cmd_start)
+    p.add_argument("--ttl", type=int, default=24 * 3600); p.set_defaults(fn=cmd_start)
     p = sub.add_parser("wait"); p.add_argument("session"); p.add_argument("--timeout", type=int, default=1500)
     p.set_defaults(fn=cmd_wait)
     p = sub.add_parser("discard", aliases=["stop"]); p.add_argument("session"); p.set_defaults(fn=cmd_discard)
     p = sub.add_parser("status"); p.add_argument("session"); p.set_defaults(fn=cmd_status)
-    p = sub.add_parser("_serve"); p.add_argument("session"); p.add_argument("--ttl", type=int, default=4 * 3600)
-    p.set_defaults(fn=lambda a: serve(Path(a.session), a.ttl))
+    p = sub.add_parser("doctor"); p.set_defaults(fn=cmd_doctor)
+    p = sub.add_parser("expose"); p.add_argument("--https", type=int, default=8443); p.set_defaults(fn=cmd_expose)
+    p = sub.add_parser("_hub"); p.set_defaults(fn=lambda a: run_hub())
     args = parser.parse_args()
     args.fn(args)
 

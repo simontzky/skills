@@ -156,22 +156,47 @@ html,body{overflow-x:clip}
 .sw .copybox{width:100%;height:190px;flex:none;font-family:var(--font-mono);font-size:.74rem}
 @keyframes sw-shake{25%{transform:translateY(6px)}60%{transform:translateY(-3px)}}
 .sw .card.shake{animation:sw-shake .25s}
+.sw .hero{position:relative;flex:none;height:min(170px,30%);margin:0 0 12px;border-radius:var(--radius);
+  overflow:hidden;background:var(--muted);cursor:zoom-in}
+.sw .hero img{display:block;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none}
+.sw .hero .n{position:absolute;right:6px;bottom:6px;font-size:.7rem;font-weight:700;padding:2px 7px;border-radius:999px;
+  background:rgba(0,0,0,.6);color:#fff}
+.sw .card.has-img .q{font-size:1.2rem}
+.sw .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:0 0 14px}
+.sw .gal figure,.sw .body figure{margin:0 0 10px}
+.sw .gal figure{margin:0}
+.sw .zoom{display:block;max-width:100%;border-radius:var(--radius);border:1px solid var(--border);background:var(--muted);
+  cursor:zoom-in}
+.sw .gal .zoom{width:100%;height:110px;object-fit:cover}
+.sw figcaption{font-size:.74rem;color:var(--muted-foreground);margin-top:4px;line-height:1.35}
+.sw .ctx img.zoom{max-height:160px;margin:6px 0}
+.sw .imgerr{font-size:.75rem;color:var(--muted-foreground);font-style:italic}
+.sw .lb{position:absolute;inset:0;z-index:30;background:rgba(0,0,0,.9);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px;padding:12px;border-radius:calc(var(--radius) + 6px);cursor:zoom-out}
+.sw .lb img{max-width:100%;max-height:calc(100% - 40px);object-fit:contain;-webkit-user-drag:none}
+.sw .lb p{margin:0;color:#ddd;font-size:.8rem;text-align:center}
+.sw .lb .x{position:absolute;top:10px;right:10px;background:rgba(255,255,255,.18);color:#fff}
 </style></head>
 <body>
-<div class="sw" id="sw" tabindex="0"></div>
+<div class="sw" id="sw" tabindex="0" style="position:relative"></div>
 <script type="application/json" id="deck">__DECK_JSON__</script>
 <script>
 (function(){
 "use strict";
 var DECK = JSON.parse(document.getElementById("deck").textContent);
-var ENDPOINT = "__ENDPOINT__";
+// Where the answers go, in order of preference. "" means "the address this page was served from".
+var ENDPOINTS = ("__ENDPOINTS__"||[]).map(function(e){return e===""?location.href.split(/[?#]/)[0].replace(/\/+$/,""):e});
+var cur = 0;                 // index of the endpoint that last answered
 var root = document.getElementById("sw");
 var history = [];            // [{id, answer:'yes'|'no'|'note', note}]
 var ui = {sheet:null, view:"cards", early:false, sent:null, conn:null};
 var THRESH = 100;
 
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
-function inline(s){return esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>")}
+function inline(s){
+  var imgs=[]; s=String(s==null?"":s).replace(/!\[([^\]]*)\]\(\s*([^)\s]+)\s*\)/g,function(_,a,u){imgs.push(imgTag(u,a));return"\u0000"+(imgs.length-1)+"\u0000"});
+  return esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/\u0000(\d+)\u0000/g,function(_,i){return imgs[+i]});
+}
 // Light Markdown: paragraphs, - and 1. lists, #### headings, > quotes, **bold**, `code`, ``` fences (```diff colours +/-).
 function codeLine(l,diff){
   var cls=!diff?"":/^\+(?!\+\+)/.test(l)?" add":/^-(?!--)/.test(l)?" del":/^@@/.test(l)?" hunk":"";
@@ -187,6 +212,7 @@ function md(src){
     if((m=/^\s*```\s*([\w+-]*)/.exec(l))){flush();var code=[],diff=m[1]==="diff";i++;
       while(i<lines.length&&!/^\s*```/.test(lines[i])){code.push(lines[i]);i++}
       out.push("<pre><code>"+code.map(function(c){return codeLine(c,diff)}).join("")+"</code></pre>");continue}
+    if((m=/^\s*!\[([^\]]*)\]\(\s*([^)\s]+)\s*\)\s*$/.exec(l))){flush();out.push("<figure>"+imgTag(m[2],m[1])+(m[1]?"<figcaption>"+esc(m[1])+"</figcaption>":"")+"</figure>");continue}
     if(/^#{1,6}\s/.test(l)){flush();out.push("<h4>"+inline(l.replace(/^#+\s/,""))+"</h4>");continue}
     if(/^\s*>/.test(l)){if(!quote.length)flush();quote.push(l.replace(/^\s*>\s?/,""));continue}
     if((m=/^\s*([-*]|\d+[.)])\s/.exec(l))){var t=/\d/.test(m[1])?"ol":"ul";
@@ -197,7 +223,7 @@ function md(src){
   }
   flush();return out.join("");
 }
-function hasDetails(c){return !!(c.details||c.tradeoffs)}
+function hasDetails(c){return !!(c.details||c.tradeoffs||cardImages(c).length>1)}
 function tradeoffsHtml(c){
   var t=c.tradeoffs; if(!t)return "";
   function col(side,arrow,lbl){var items=t[side]; if(!items||!items.length)return "";
@@ -205,6 +231,8 @@ function tradeoffsHtml(c){
       items.map(function(x){return"<li>"+inline(x)+"</li>"}).join("")+'</ul></div>'}
   return '<div class="cmp">'+col("no","← if left",noLabel(c))+col("yes","if right →",yesLabel(c))+'</div>';
 }
+function galleryHtml(c){var im=cardImages(c); if(!im.length)return "";
+  return '<div class="gal">'+im.map(function(i){return '<figure>'+imgTag(i.src,i.alt)+(i.alt?'<figcaption>'+esc(i.alt)+'</figcaption>':"")+'</figure>'}).join("")+'</div>'}
 function yesLabel(c){return c.yes||"Yes"} function noLabel(c){return c.no||"No"}
 function label(c,a){return a==="yes"?yesLabel(c):a==="no"?noLabel(c):"Guidance only"}
 
@@ -246,10 +274,33 @@ function buildResult(st){
   return {deck:DECK.title,completed:done,decisions:decisions,unanswered:unanswered,summary:lines.join("\n")};
 }
 
+// Try the current endpoint, then the others: a phone reaches the tailnet address, a desktop may only reach 127.0.0.1.
 function send(path,body){
-  if(!ENDPOINT||ENDPOINT.indexOf("__")===0)return Promise.reject(new Error("no endpoint"));
-  return fetch(ENDPOINT+path,{method:body?"POST":"GET",body:body?JSON.stringify(body):undefined,
-    headers:body?{"Content-Type":"text/plain"}:undefined}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()});
+  if(!ENDPOINTS.length)return Promise.reject(new Error("no endpoint"));
+  function attempt(k){
+    var i=(cur+k)%ENDPOINTS.length;
+    return fetch(ENDPOINTS[i]+path,{method:body?"POST":"GET",body:body?JSON.stringify(body):undefined,
+      headers:body?{"Content-Type":"text/plain"}:undefined}).then(function(r){
+        if(!r.ok){var e=new Error(r.status);e.http=true;throw e}
+        if(cur!==i){cur=i;refreshImages()} return r.json()},
+      function(err){ if(k+1<ENDPOINTS.length)return attempt(k+1); throw err });
+  }
+  return attempt(0);
+}
+// Images: "swipe-img:<n>" is a file the hub serves; anything else (data:, https:) is used as is.
+function imgUrl(src,i){return /^swipe-img:\d+$/.test(src)?ENDPOINTS[i==null?cur:i]+"/img/"+src.slice(10):src}
+function imgTag(src,alt,cls){return '<img class="'+(cls||"zoom")+'" src="'+esc(imgUrl(src))+'" data-src="'+esc(src)+'" data-k="0" alt="'+esc(alt||"")+'" draggable="false" loading="lazy">'}
+function refreshImages(){root.querySelectorAll("img[data-src^='swipe-img:']").forEach(function(im){im.dataset.k="0";im.src=imgUrl(im.dataset.src)})}
+document.addEventListener("error",function(e){var im=e.target;
+  if(!im||im.tagName!=="IMG"||!/^swipe-img:/.test(im.dataset.src||""))return;
+  var k=+im.dataset.k+1; if(k<ENDPOINTS.length){im.dataset.k=k;im.src=imgUrl(im.dataset.src,(cur+k)%ENDPOINTS.length);return}
+  var s=document.createElement("span");s.className="imgerr";s.textContent="[image unavailable"+(im.alt?": "+im.alt:"")+"]";im.replaceWith(s)},true);
+function cardImages(c){return (c.images||[]).map(function(i){return typeof i==="string"?{src:i,alt:""}:i})}
+function lightbox(src,alt){
+  var lb=document.createElement("div");lb.className="lb";
+  lb.innerHTML='<button class="x" title="Close (Esc)">✕</button><img src="'+esc(src)+'" alt="'+esc(alt||"")+'" draggable="false">'+(alt?'<p>'+esc(alt)+'</p>':"");
+  lb.addEventListener("click",function(e){e.stopPropagation();lb.remove();root.focus({preventScroll:true})});
+  root.appendChild(lb);
 }
 function progress(){ send("/progress",{history:history,result:buildResult(compute())}).then(function(){setConn(true)},function(){setConn(false)}) }
 function setConn(on){ if(ui.conn===on)return; ui.conn=on; var d=root.querySelector(".conn"); if(d){d.className="conn "+(on?"on":"off");d.title=connText()} var l=root.querySelector(".connlabel"); if(l)l.textContent=on?"":"offline: you'll copy the result" }
@@ -295,8 +346,9 @@ function cardHtml(x,peek,n){
   if(p)crumb+='<span>↳ after <b class="'+(p.answer==="yes"?"y":"n")+'">'+esc(label(p.card,p.answer))+'</b></span>';
   var lean="";
   if(c.recommend)lean='<div class="lean"><b>Agent leans '+esc(label(c,c.recommend))+'</b>'+(c.why?" · "+inline(c.why):"")+'</div>';
-  return '<div class="card'+(peek?" peek":"")+'">'+
-    '<div class="crumb">'+crumb+'</div>'+
+  var im=cardImages(c), hero=im.length?'<div class="hero" data-zoom="1">'+imgTag(im[0].src,im[0].alt,"")+(im.length>1?'<span class="n">+'+(im.length-1)+'</span>':"")+'</div>':"";
+  return '<div class="card'+(peek?" peek":"")+(im.length?" has-img":"")+'">'+
+    '<div class="crumb">'+crumb+'</div>'+hero+
     '<h2 class="q">'+inline(c.question)+'</h2>'+
     '<div class="ctx">'+md(c.context||"")+'</div>'+lean+
     '<div class="opts"><div class="opt no'+(c.recommend==="no"?" rec":"")+'"><small>← left</small>'+esc(noLabel(c))+'</div>'+
@@ -310,7 +362,7 @@ function renderCard(st){
   var c=st.current.card, next=st.ahead[0];
   root.innerHTML=head(st)+'<div class="stage">'+(next?cardHtml(next,true,st.decided.length+2):"")+cardHtml(st.current,false,st.decided.length+1)+
     '<div class="sheet details"><header><h3>'+inline(c.question)+'</h3><button class="x" data-act="close" title="Close (Esc)">✕</button></header>'+
-      '<div class="body">'+tradeoffsHtml(c)+md(c.details||"")+'</div></div>'+
+      '<div class="body">'+galleryHtml(c)+tradeoffsHtml(c)+md(c.details||"")+'</div></div>'+
     '<div class="sheet composer"><header><h3>Guidance for the agent</h3><button class="x" data-act="close" title="Close (Esc)">✕</button></header>'+
       '<div class="body"><p class="hint">Say what is missing, wrong, or what you want instead. Send it alone, or attach it to an answer.</p>'+
       '<textarea placeholder="e.g. Neither. Do X first, because…"></textarea>'+
@@ -344,7 +396,7 @@ function fly(dir){
   setTimeout(function(){answer(dir)},200);
 }
 function bindDrag(card){
-  if(!card)return; var sx=0,sy=0,dx=0,dy=0,on=false,touch=false;
+  if(!card)return; var sx=0,sy=0,dx=0,dy=0,on=false,touch=false,tapImg=null;
   var S={yes:card.querySelector(".stamp.yes"),no:card.querySelector(".stamp.no"),note:card.querySelector(".stamp.note"),info:card.querySelector(".stamp.info")};
   function paint(){
     if(touch)dy=0;
@@ -353,11 +405,12 @@ function bindDrag(card){
     S.yes.style.opacity=horiz&&dx>0?Math.min(1,dx/THRESH):0; S.no.style.opacity=horiz&&dx<0?Math.min(1,-dx/THRESH):0;
     S.note.style.opacity=!horiz&&dy<0?Math.min(1,-dy/THRESH):0; S.info.style.opacity=!horiz&&dy>0?Math.min(1,dy/(THRESH*.7)):0;
   }
-  card.addEventListener("pointerdown",function(e){ if(e.button)return; on=true; touch=e.pointerType==="touch"; sx=e.clientX; sy=e.clientY; dx=dy=0;
+  card.addEventListener("pointerdown",function(e){ if(e.button)return; on=true; touch=e.pointerType==="touch"; tapImg=e.target.closest&&e.target.closest("img"); sx=e.clientX; sy=e.clientY; dx=dy=0;
     card.classList.remove("anim"); card.classList.add("drag"); try{card.setPointerCapture(e.pointerId)}catch(_){ } });
   card.addEventListener("pointermove",function(e){ if(!on)return; dx=e.clientX-sx; dy=e.clientY-sy; paint() });
   function end(){ if(!on)return; on=false; card.classList.remove("drag");
     var horiz=Math.abs(dx)>=Math.abs(dy);
+    if(tapImg&&Math.abs(dx)<8&&Math.abs(dy)<8){card.classList.add("anim");dx=dy=0;paint();lightbox(tapImg.currentSrc||tapImg.src,tapImg.alt);return}
     if(horiz&&dx>THRESH){fly("yes");return} if(horiz&&dx<-THRESH){fly("no");return}
     card.classList.add("anim"); var up=!horiz&&dy<-THRESH, down=!horiz&&dy>THRESH*.7; dx=dy=0; paint();
     if(up)openSheet("composer"); else if(down)openSheet("details");
@@ -392,13 +445,14 @@ function submit(){
 function renderSent(st){
   var s=ui.sent, inner;
   if(s.ok)inner='<div class="done"><div class="big">✓</div><h2 style="margin:0;padding:0">Answers saved</h2><p>'+s.res.decisions.length+' decisions are ready. Choose <b>Deck sent</b> in the agent\'s question to hand them over.</p></div>';
-  else inner='<div class="done"><h2 style="margin:0;padding:0">Copy this into the chat</h2><p>The session could not be reached from here, so paste the result as your next message.</p>'+
+  else inner='<div class="done"><h2 style="margin:0;padding:0">Copy this into the chat</h2><p>This device could not reach the agent\'s machine, so paste the result as your next message. To answer from a phone next time, run <code>swipe.py expose</code> on that machine.</p>'+
     '<textarea class="copybox" readonly>'+esc(s.res.summary)+'</textarea>'+
     '<div class="row" style="width:100%"><button class="btn" data-act="retry">Retry sending</button><button class="btn primary" data-act="copy">Copy result</button></div></div>';
   root.innerHTML=head(st)+'<div class="stage"><div class="panel">'+inner+'</div></div>'+foot("",true);
 }
 
 root.addEventListener("click",function(e){
+  var z=e.target.closest&&e.target.closest("img.zoom"); if(z&&!z.closest(".card")){lightbox(z.currentSrc||z.src,z.alt);return}
   var t=e.target.closest("[data-act],[data-note],[data-back]"); if(!t||t.disabled)return;
   if(t.dataset.note){var ta=root.querySelector("textarea");var v=ta.value.trim();if(v)answer(t.dataset.note,v);return}
   if(t.dataset.back!=null){history=history.slice(0,+t.dataset.back);ui.early=false;ui.view="cards";progress();render();return}
@@ -410,6 +464,7 @@ root.addEventListener("click",function(e){
     (navigator.clipboard?navigator.clipboard.writeText(box.value):Promise.reject()).catch(function(){try{document.execCommand("copy")}catch(_){ }});t.textContent="Copied"}
 });
 document.addEventListener("keydown",function(e){
+  var lbx=root.querySelector(".lb"); if(lbx){ if(e.key==="Escape"||e.key==="Enter"||e.key===" "){e.preventDefault();lbx.remove()} return }
   if(ui.sent||ui.discarded||e.metaKey||e.ctrlKey&&e.key!=="Enter"||e.altKey)return;
   if(ui.sheet==="composer"){ if(e.key==="Escape"){e.preventDefault();closeSheet()} return }
   if(ui.sheet==="details"){ var b=root.querySelector(".sheet.details .body"), page=b.clientHeight*.85;
@@ -426,7 +481,7 @@ document.addEventListener("keydown",function(e){
 });
 
 render();
-var mode="inline"; try{ if(new URL(ENDPOINT).origin===location.origin)mode="browser" }catch(_){ }
+var mode="inline"; try{ if(new URL(ENDPOINTS[0]).origin===location.origin)mode="browser" }catch(_){ }
 send("/state?mode="+mode).then(function(s){ setConn(true);
   if(s&&s.history&&s.history.length&&!history.length){history=s.history;render()}
   if(s&&s.discarded){ui.discarded=true;render()}
