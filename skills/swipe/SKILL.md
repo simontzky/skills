@@ -6,8 +6,13 @@ description: Put a set of decisions in front of the user as swipeable cards (rig
 # Swipe
 
 Turn pending decisions into a card deck, wait for the user to swipe through it, then act on
-the result. `swipe.py` (next to this file, Python 3 standard library) serves the deck on
-`127.0.0.1` and exits once the answers arrive.
+the result. `swipe.py` (next to this file, Python 3 standard library, macOS, Linux and Windows)
+runs one small hub on `127.0.0.1:7391` that serves every deck under its own secret token. When
+the machine is on Tailscale and has run `swipe.py expose` once, the same deck also works from a
+phone or another computer, and its answers still come back to this session.
+
+Below, `swipe.py` means `python3 <skill-dir>/swipe.py`; on Windows use `py -3` or `python`
+instead of `python3`. `start` prints the exact `wait` command for this machine.
 
 ## 1. Write the deck
 
@@ -44,11 +49,19 @@ failed card. Then write a JSON file (scratch directory, not the repo):
 | `tradeoffs` | no | pull-down sheet, top | `{"yes": [...], "no": [...]}`: short bullets, shown side by side. |
 | `yes` / `no` | no | right / left option | What each direction means here. Default "Yes" / "No". |
 | `recommend`, `why` | no | "Agent leans" line | Your pick (`yes` or `no`) and a one-clause reason. |
+| `images` | no | card top, details sheet | Paths or URLs, or `{"src", "alt"}`. The first shows on the card; all show in the sheet. Tap to enlarge. |
 | `ifYes` / `ifNo` | no | follow-up cards | Shown right after this card, only for that answer. |
 
 `context`, `details`, `why` and `tradeoffs` items take light Markdown: paragraphs, `- ` and
 `1. ` lists, `#### ` headings, `> ` quotes, `**bold**`, `` `code` `` and fenced code blocks
-(a ` ```diff ` block colours `+` / `-` lines). No tables, links or images.
+(a ` ```diff ` block colours `+` / `-` lines). `context` and `details` also take images,
+`![caption](path-or-url)`; on a line of its own an image becomes a captioned figure. No tables
+or links.
+
+Images can be local files (relative to the deck file, or absolute), `https://` URLs or `data:`
+URIs. Use them whenever the decision is visual: a screenshot, a mockup, a generated variant, a
+chart. `start` embeds small files (up to 256 KB) in the page and serves larger ones from the
+hub, so both reach a phone. `validate` fails on a missing file or a non-image type.
 
 Rules for a deck that reads well:
 
@@ -70,7 +83,7 @@ Rules for a deck that reads well:
 - Keep any single path under about ten cards. Only if one deck would exceed about fifteen
   top-level cards, split by topic and ask the user which deck to do first, one at a time.
 
-Check it with `python3 <skill-dir>/swipe.py validate deck.json`. Errors fail it; warnings
+Check it with `swipe.py validate deck.json`. Errors fail it; warnings
 (thin `details`) do not, but fix them unless the card really is self-explanatory.
 
 ### Writing `details`
@@ -120,7 +133,9 @@ Retry. Fail fast instead if the PSP cannot guarantee idempotency on this endpoin
 python3 <skill-dir>/swipe.py start deck.json          # add --open to open the browser
 ```
 
-This prints JSON with `session`, `url`, `inline_html`, `height` and the `wait` command.
+This prints JSON with `session`, `url`, `inline_html`, `height`, the `wait` command and
+`reachable_from_other_devices`. When that is `false` the deck works only on this machine; see
+"Phones and other machines" before relying on it from a phone.
 
 1. **T3 Code:** call `html_render` with `path` = `inline_html`, `height` = `height`, and the
    deck title. Skip `html_preview`; the layout is fixed. **Anywhere else:** start with
@@ -171,17 +186,41 @@ A rendered deck stays in the thread forever, so mark it dead explicitly. A deck 
   closes the server and marks it. An already answered deck keeps its answers.
 - **The user can discard from the deck itself** with the "discard deck" link under the
   cards. Open frames flip to a "Deck discarded" panel within a few seconds.
-- **`wait` exits 4** when the deck was discarded: no answers exist, so do not act on it and
+- **`wait` exits 4** when the deck was discarded or expired: no answers exist, so do not act on it and
   do not assume a default. Ask again in chat or in a new deck if the decision still matters.
 - Before reusing an older deck's answers later in the conversation, run `status` on it.
+
+## Phones and other machines
+
+The deck page sends answers to the first address that answers: the hub's tailnet HTTPS address
+when there is one, then `127.0.0.1`. So the setup lives on the machine that runs the agent, and
+works the same whether that is this laptop, a desktop or a linked remote environment:
+
+1. `swipe.py doctor` reports the hub, the public address and whether Tailscale is installed.
+2. If `public_url` is empty and Tailscale is there, ask the user before running
+   `swipe.py expose` (it publishes the hub on their tailnet only, over HTTPS, on port 8443;
+   `--https <port>` picks another). It is a one-time, persistent `tailscale serve` setting;
+   `tailscale serve --https=8443 off` undoes it. The tailnet needs HTTPS certificates enabled.
+3. Without Tailscale, set `SWIPE_PUBLIC_URL` to any HTTPS address that proxies to
+   `127.0.0.1:7391` (a reverse proxy or tunnel). `SWIPE_PORT` moves the hub off 7391.
+
+Every deck after that is reachable from the phone: the inline deck in T3 Code, and `url` in a
+mobile browser. Answers from the phone land in the same session, so the user taps **Deck sent**
+on the question as usual.
+
+The hub stops itself ten minutes after the last open deck closes and `start` restarts it.
+Decks expire after 24 hours (`start --ttl <seconds>`); `wait` then exits 4 like a discard.
+Session files live in `~/.cache/swipe-skill` (`%LOCALAPPDATA%\swipe-skill` on Windows,
+`SWIPE_HOME` overrides).
 
 ## When it does not come back
 
 - **`wait` exits 3** (nothing submitted): it prints any partial progress, which is not a
   submitted answer. After **Deck sent**, the user most likely skipped **Send to agent** on
   the review screen: say so and ask the question again. Do not act on partial progress.
-- **The page says "Copy this into the chat"**: the frame could not reach `127.0.0.1` (a
-  phone, a remote environment). The user pastes the same text as a message; treat it
-  exactly like `wait` output and run `swipe.py discard <session>`.
+- **The page says "Copy this into the chat"**: the device could not reach the hub at any
+  address, usually a phone before `swipe.py expose` was run. The user pastes the same text as
+  a message; treat it exactly like `wait` output and run `swipe.py discard <session>`. Then
+  offer to set up phone access (see "Phones and other machines").
 - **No Python or no way to show a page**: ask the same questions with the host's question
   tool, parents before their follow-ups.

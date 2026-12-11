@@ -1,0 +1,23 @@
+{
+  "title": "Landing hero (example with images)",
+  "cards": [
+    {
+      "id": "hero-variant",
+      "question": "Ship the blue hero instead of the green one?",
+      "context": "Both variants are rendered below. Tap an image to see it full size.",
+      "images": [
+        { "src": "img/option-a.png", "alt": "A: blue to orange gradient" },
+        { "src": "img/option-b.png", "alt": "B: green to yellow gradient (current)" }
+      ],
+      "details": "#### Why now\nThe spring campaign starts Monday and design wants one hero locked by Friday.\n\n#### What each answer does\n- **Blue (yes)**: swap `hero.png` for variant A in `public/landing/` and keep the current copy.\n- **Green (no)**: keep variant B, the current hero; nothing changes.\n\n![Variant A in the full layout](img/option-a.png)\n\n#### Trade-offs\n- **Effort**: one asset swap either way.\n- **Risk**: A has lower contrast behind the headline on small screens.\n- **Reversible**: yes, revert the asset.\n\n#### Evidence\nNo direct evidence: this example has no test data. It shows how `images` and Markdown images render.\n\n#### Recommendation\nBlue, unless the headline contrast check fails on a phone.",
+      "tradeoffs": {
+        "yes": ["Fresher look for the campaign", "Lower headline contrast"],
+        "no": ["No work", "Same hero as last quarter"]
+      },
+      "yes": "Blue (A)",
+      "no": "Keep green (B)",
+      "recommend": "yes",
+      "why": "matches the campaign palette"
+    }
+  ]
+}
