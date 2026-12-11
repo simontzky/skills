@@ -148,16 +148,14 @@ start with `--open`, or give the user `url`. Then follow the `delivery` that `st
 thread as the next message, starting your next turn. Do not ask a question and do not run
 `wait`.
 
-1. Mark the thread as waiting: `t3_thread_update` with `action: "rename"` and the title
-   `⏳ <current thread title>` (read it with `t3_thread_read` if you do not know it). T3 has
-   no "waiting for input" state an agent can set, so this prefix stands in for it.
-2. End the turn with one short line: the deck sits above, and swiping it and pressing
-   **Send to agent** hands the answers over. Do not restate the cards.
-3. A message that starts with `[swipe] Answers from the deck` is the user's answers, sent
-   by the deck: remove the `⏳ ` prefix from the title, then act on them (section 3). One
-   that starts with `[swipe] The user DISCARDED the deck` means no answers: remove the prefix
-   and continue without them.
-4. If the user writes in chat instead, the deck is still open: remove the prefix, run
+1. End the turn with one short line: the deck sits above, and swiping it and pressing
+   **Send to agent** hands the answers over. Do not restate the cards. (T3 shows the thread
+   as finished meanwhile: no agent-settable "waiting for input" state exists without a
+   question.)
+2. A message that starts with `[swipe] Answers from the deck` is the user's answers, sent
+   by the deck: act on them (section 3). One that starts with `[swipe] The user DISCARDED
+   the deck` means no answers: continue without them.
+3. If the user writes in chat instead, the deck is still open: run
    `swipe.py discard <session>` and follow what they wrote.
 
 If the page says the answers could not be pushed into the thread, the user will tell you
