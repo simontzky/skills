@@ -359,6 +359,64 @@ def public_base():
     return (url, "tailscale serve") if url else (None, None)
 
 
+# ---------------------------------------------------------------- delivery to the agent thread
+
+def t3_target(mode):
+    """(thread_id, cli) when answers can be pushed into the calling T3 thread, else (None, None)."""
+    if mode == "wait":
+        return None, None
+    thread = os.environ.get("T3CODE_THREAD_ID", "").strip()
+    cli = os.environ.get("T3CODE_CLI_PATH", "").strip() or shutil.which("t3")
+    ok = bool(re.fullmatch(r"[A-Za-z0-9_.:-]{8,128}", thread)) and bool(cli) and Path(cli).is_file()
+    if mode == "thread" and not ok:
+        fail("--deliver thread needs T3CODE_THREAD_ID and the t3 CLI (run inside a T3 Code thread)")
+    return (thread, cli) if ok else (None, None)
+
+
+DELIVER_LOCK = threading.Lock()
+
+
+def deliver(sdir, kind, summary=""):
+    with DELIVER_LOCK:  # a retried POST must not wake the agent twice
+        return _deliver(sdir, kind, summary)
+
+
+def _deliver(sdir, kind, summary):
+    """Send the answers (or the discard) into the agent's thread as its next message.
+    Returns True when delivered, False when it failed, None when this deck has no thread.
+    Idempotent: a deck is delivered at most once."""
+    meta = read_json(sdir / "session.json", {})
+    thread, cli = meta.get("thread_id"), meta.get("t3_cli")
+    if not thread or not cli:
+        return None
+    marker = sdir / "delivered"
+    if marker.exists():
+        return True
+    title = (read_json(sdir / "deck.json", {}) or {}).get("title", "")
+    if kind == "result":
+        message = (f"[swipe] Answers from the deck \"{title}\", sent by the user from the deck:\n\n{summary}\n\n"
+                   f"Full result: {sdir / 'result.json'}\nSession: {sdir}")
+    else:
+        message = (f"[swipe] The user DISCARDED the deck \"{title}\" without answering. "
+                   f"Do not act on it.\nSession: {sdir}")
+    env = dict(os.environ)
+    if meta.get("t3_home"):
+        env["T3CODE_HOME"] = meta["t3_home"]
+    try:
+        out = subprocess.run([cli, "thread", "send", thread, "-"], input=message, text=True,
+                             capture_output=True, timeout=30, env=env)
+        ok = out.returncode == 0
+        err = (out.stderr or out.stdout).strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        ok, err = False, str(exc)
+    if ok:
+        write_atomic(marker, time.strftime("%H:%M:%S"))
+    else:
+        write_atomic(sdir / "delivery-error.txt", err[-2000:] or "unknown error")
+    sys.stderr.write(f"{time.strftime('%H:%M:%S')} deliver {kind} -> thread {thread}: {'ok' if ok else err[-300:]}\n")
+    return ok
+
+
 # ---------------------------------------------------------------- hub (server)
 
 def hub_version():
@@ -520,6 +578,8 @@ def run_hub():
             if route == "/discard":
                 if status != "answered":
                     write_atomic(sdir / "discarded", time.strftime("%H:%M:%S"))
+                    if status == "open":
+                        deliver(sdir, "discard")
                 self.reply(200, '{"ok":true}')
                 return
             if route not in ("/progress", "/result"):
@@ -536,9 +596,11 @@ def run_hub():
                 return
             text = json.dumps(payload, ensure_ascii=False, indent=2)
             write_atomic(sdir / "progress.json", text)
+            delivered = None
             if route == "/result":
                 write_atomic(sdir / "result.json", text)
-            self.reply(200, '{"ok":true}')
+                delivered = deliver(sdir, "result", str(payload["result"].get("summary", "")))
+            self.reply(200, json.dumps({"ok": True, "delivered": delivered}))
 
     try:
         httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
@@ -586,10 +648,12 @@ def cmd_start(args):
     local = f"http://127.0.0.1:{PORT}/s/{token}"
     public, via = public_base()
     remote = f"{public}/s/{token}" if public else None
+    thread, cli = t3_target(args.deliver)
     write_atomic(sdir / "deck.json", json.dumps(deck, ensure_ascii=False, indent=2))
     write_atomic(sdir / "session.json", json.dumps({
         "token": token, "local_url": local, "public_url": remote, "public_via": via,
         "created": time.time(), "expires": time.time() + args.ttl,
+        "thread_id": thread, "t3_cli": cli, "t3_home": os.environ.get("T3CODE_HOME") or None,
     }, indent=2))
     endpoints = [remote, local] if remote else [local]
     write_atomic(sdir / "inline.html", build_html(deck, endpoints, False))
@@ -603,6 +667,7 @@ def cmd_start(args):
         "inline_html": str(sdir / "inline.html"),
         "height": FRAME_HEIGHT,
         "cards": stats["cards"],
+        "delivery": "thread" if thread else "wait",
         "wait": f"{py_cmd()} wait {shlex.quote(str(sdir)) if not IS_WINDOWS else subprocess.list2cmdline([str(sdir)])}",
     }
     if not remote:
@@ -625,6 +690,8 @@ def cmd_wait(args):
         payload = read_json(result)
         print(payload["result"]["summary"])
         print(f"\nFull result: {result}")
+        if (sdir / "delivered").exists():
+            print("(These answers were also sent into the thread as a message; act on them once.)")
         return
     progress = read_json(sdir / "progress.json")
     if progress:
@@ -709,7 +776,10 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("validate"); p.add_argument("deck"); p.set_defaults(fn=cmd_validate)
     p = sub.add_parser("start"); p.add_argument("deck"); p.add_argument("--open", action="store_true")
-    p.add_argument("--ttl", type=int, default=24 * 3600); p.set_defaults(fn=cmd_start)
+    p.add_argument("--ttl", type=int, default=24 * 3600)
+    p.add_argument("--deliver", choices=["auto", "thread", "wait"], default="auto",
+                   help="thread: push answers into this T3 thread; wait: read them with `wait`")
+    p.set_defaults(fn=cmd_start)
     p = sub.add_parser("wait"); p.add_argument("session"); p.add_argument("--timeout", type=int, default=1500)
     p.set_defaults(fn=cmd_wait)
     p = sub.add_parser("discard", aliases=["stop"]); p.add_argument("session"); p.set_defaults(fn=cmd_discard)

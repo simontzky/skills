@@ -133,18 +133,43 @@ Retry. Fail fast instead if the PSP cannot guarantee idempotency on this endpoin
 python3 <skill-dir>/swipe.py start deck.json          # add --open to open the browser
 ```
 
-This prints JSON with `session`, `url`, `inline_html`, `height`, the `wait` command and
-`reachable_from_other_devices`. When that is `false` the deck works only on this machine; see
-"Phones and other machines" before relying on it from a phone.
+This prints JSON with `session`, `url`, `inline_html`, `height`, `delivery`, the `wait`
+command and `reachable_from_other_devices`. When that is `false` the deck works only on this
+machine; see "Phones and other machines" before relying on it from a phone.
 
-1. **T3 Code:** call `html_render` with `path` = `inline_html`, `height` = `height`, and the
-   deck title. Skip `html_preview`; the layout is fixed. **Anywhere else:** start with
-   `--open`, or give the user `url`.
-2. In the same turn, ask one question with the host's question tool (`AskUserQuestion`).
+First show the deck. **T3 Code:** call `html_render` with `path` = `inline_html`, `height` =
+`height`, and the deck title. Skip `html_preview`; the layout is fixed. **Anywhere else:**
+start with `--open`, or give the user `url`. Then follow the `delivery` that `start` printed.
+
+### `delivery: "thread"` (T3 Code): one tap, no question
+
+`start` saw this T3 thread (`T3CODE_THREAD_ID`) and the `t3` CLI. When the user presses
+**Send to agent** on the deck, the hub runs `t3 thread send` and the answers arrive in this
+thread as the next message, starting your next turn. Do not ask a question and do not run
+`wait`.
+
+1. End the turn with one short line: the deck sits above, and swiping it and pressing
+   **Send to agent** hands the answers over. Do not restate the cards. (T3 shows the thread
+   as finished meanwhile: no agent-settable "waiting for input" state exists without a
+   question.)
+2. A message that starts with `[swipe] Answers from the deck` is the user's answers, sent
+   by the deck: act on them (section 3). One that starts with `[swipe] The user DISCARDED
+   the deck` means no answers: continue without them.
+3. If the user writes in chat instead, the deck is still open: run
+   `swipe.py discard <session>` and follow what they wrote.
+
+If the page says the answers could not be pushed into the thread, the user will tell you
+"deck sent": run `swipe.py wait <session> --timeout 5` and act on the result. `start
+--deliver wait` forces the question flow below; `--deliver thread` fails instead of falling
+back.
+
+### `delivery: "wait"`: ask, then read
+
+1. In the same turn, ask one question with the host's question tool (`AskUserQuestion`).
    The pending question is what marks the thread as waiting for the user; a background
    `wait` shows it as working. Name the deck in the question and say it sits above it.
    Options: **Deck sent** and **Answer in chat instead**. Do not restate the cards.
-3. On **Deck sent**, run `swipe.py wait <session> --timeout 5` to read the answers. On
+2. On **Deck sent**, run `swipe.py wait <session> --timeout 5` to read the answers. On
    any other answer, run `swipe.py discard <session>` and follow what the user wrote.
 
 Only without a question tool: run the `wait` command in the background (25 minutes by
@@ -205,8 +230,8 @@ works the same whether that is this laptop, a desktop or a linked remote environ
    `127.0.0.1:7391` (a reverse proxy or tunnel). `SWIPE_PORT` moves the hub off 7391.
 
 Every deck after that is reachable from the phone: the inline deck in T3 Code, and `url` in a
-mobile browser. Answers from the phone land in the same session, so the user taps **Deck sent**
-on the question as usual.
+mobile browser. Answers from the phone land in the same thread, so the agent continues
+without the user going back to the desktop.
 
 The hub stops itself ten minutes after the last open deck closes and `start` restarts it.
 Decks expire after 24 hours (`start --ttl <seconds>`); `wait` then exits 4 like a discard.

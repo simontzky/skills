@@ -439,12 +439,14 @@ function renderSummary(st){
 }
 function submit(){
   var res=buildResult(compute()); var b=root.querySelector('[data-act="send"]'); if(b){b.disabled=true;b.textContent="Sending…"}
-  send("/result",{history:history,result:res}).then(function(){ui.sent={ok:true,res:res};ui.conn=true;render()},
+  send("/result",{history:history,result:res}).then(function(r){ui.sent={ok:true,res:res,delivered:r&&r.delivered};ui.conn=true;render()},
     function(){ui.sent={ok:false,res:res};ui.conn=false;render()});
 }
 function renderSent(st){
   var s=ui.sent, inner;
-  if(s.ok)inner='<div class="done"><div class="big">✓</div><h2 style="margin:0;padding:0">Answers saved</h2><p>'+s.res.decisions.length+' decisions are ready. Choose <b>Deck sent</b> in the agent\'s question to hand them over.</p></div>';
+  if(s.ok&&s.delivered===true)inner='<div class="done"><div class="big">✓</div><h2 style="margin:0;padding:0">Sent to the agent</h2><p>'+s.res.decisions.length+' decisions went into the thread. The agent picks them up now; nothing else to tap.</p></div>';
+  else if(s.ok&&s.delivered===false)inner='<div class="done"><div class="big">✓</div><h2 style="margin:0;padding:0">Answers saved</h2><p>They could not be pushed into the thread. Tell the agent <b>deck sent</b> in the chat and it will read them.</p></div>';
+  else if(s.ok)inner='<div class="done"><div class="big">✓</div><h2 style="margin:0;padding:0">Answers saved</h2><p>'+s.res.decisions.length+' decisions are ready. Choose <b>Deck sent</b> in the agent\'s question to hand them over.</p></div>';
   else inner='<div class="done"><h2 style="margin:0;padding:0">Copy this into the chat</h2><p>This device could not reach the agent\'s machine, so paste the result as your next message. To answer from a phone next time, run <code>swipe.py expose</code> on that machine.</p>'+
     '<textarea class="copybox" readonly>'+esc(s.res.summary)+'</textarea>'+
     '<div class="row" style="width:100%"><button class="btn" data-act="retry">Retry sending</button><button class="btn primary" data-act="copy">Copy result</button></div></div>';
