@@ -29,6 +29,7 @@ npx skills add simontzky/skills -g -a claude-code -s info-layers -s layered-resp
 | `layered-response` | Renders an answer as a layered document with the deeper layers in click-to-open sections. Writes a standalone HTML page and opens it in the browser, shows a scrolling inline preview where the host supports HTML, and falls back to Markdown `<details>` or a flat outline. Flags: `--start`, `--max`, `--flat`. |
 | `checkered-flag` | Reviews a Claude Code session transcript: attention verdict, cost, call map, and copyable follow-up prompts, as a self-contained HTML report. Python 3 standard library only. Claude Code specific: it reads `~/.claude/projects` transcripts and uses forked-skill frontmatter. |
 | `swipe` | Shows pending decisions as swipeable cards: right for yes, left for no, up to write guidance, down for details. Cards form a tree, so an answer unlocks its follow-ups. Cards can carry images. Renders inline in T3 Code or in the browser, and a small local hub hands the answers back to the session that asked, also from a phone when the hub is exposed on a Tailscale tailnet. Python 3 standard library only; macOS, Linux and Windows. |
+| `semaphore` | Ends any turn that changed a pull request's readiness with a compact traffic-light block: one linked line per PR with red, yellow and green counts, every red and yellow item, and green items only in the turn they turned green. Plain Markdown, project agnostic. |
 
 ### info-layers
 
@@ -78,6 +79,21 @@ Puts three or more pending yes/no decisions in front of you as a card deck: swip
   ```
 
   Or let the agent use it when it has several decisions queued. You get a deck, answer it, press **Send to agent**, and the agent reports what it understood and carries out the decisions. See [`skills/swipe/examples/deck.json`](skills/swipe/examples/deck.json) for the deck format.
+
+### semaphore
+
+Shows how close each pull request is to shipping, as the last few lines of a reply. It appears only in turns that changed a PR's readiness (commits pushed, CI finished, a review arrived, a blocker appeared or was cleared), or when you ask with `/semaphore` or "can we ship?".
+
+```markdown
+🚦 [#185](https://github.com/org/repo/pull/185) 🔴0 🟡2 🟢5\
+🟡 AWS region check: **you** compare with `AMP_QUERY_ENDPOINT` in Vercel\
+🟡 First real run: not run against AWS yet\
+🟢 Backoff change: CI green
+```
+
+- 🔴 must be fixed before merging and names who acts, 🟡 is done but unproven or an accepted risk, 🟢 is done and verified. Nothing is green without evidence.
+- Red and yellow items are listed every time; a green item is shown once, in the turn it turned green, and after that only counted.
+- **Requirements:** none. Plain Markdown with hard line breaks (`\`), which render in T3 Code and GitHub; Slack ignores them.
 
 ## Layout
 
